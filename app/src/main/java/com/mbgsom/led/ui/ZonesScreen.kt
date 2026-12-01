@@ -76,7 +76,7 @@ fun ZonesScreen(s: UiState, vm: WledViewModel, onEdit: (Int) -> Unit) {
         items(s.zones, key = { it.id }) { z ->
             ZoneCard(
                 z = z,
-                fxName = s.effects.getOrNull(z.fx) ?: "Efeito ${z.fx}",
+                fxName = s.effect(z.fx)?.name ?: "Efeito ${z.fx}",
                 isAudio = z.fx in s.audioFx,
                 onToggle = { vm.zoneOn(z.id, it) },
                 onClick = { onEdit(z.id) },

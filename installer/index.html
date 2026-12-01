@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Instalar MBG Som LED</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0e0e12; color: #eee; margin: 0; padding: 32px 20px; }
+    main { max-width: 640px; margin: auto; }
+    h1 { margin-top: 0; }
+    .card { background: #17171d; border-radius: 14px; padding: 20px 22px; margin: 18px 0; }
+    ol li { margin: 8px 0; line-height: 1.45; }
+    code { background: #22222a; padding: 2px 6px; border-radius: 6px; }
+    esp-web-install-button button[slot="activate"] {
+      background: #00c2ff; color: #00141c; border: 0; border-radius: 12px;
+      font-size: 18px; font-weight: 700; padding: 14px 28px; cursor: pointer;
+    }
+    .warn { color: #ffb347; }
+    small { color: #aaa; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>MBG Som LED</h1>
+  <p>Instalador do firmware para o controlador <b>Gledopto GL-C-016WL-D</b>.</p>
+
+  <div class="card">
+    <ol>
+      <li>Use o <b>Chrome</b> ou o <b>Edge</b> no computador.</li>
+      <li>Ligue o controlador no PC pelo cabo <b>USB-C</b>.</li>
+      <li>Clique em <b>Instalar</b>, escolha a porta (geralmente <code>USB Serial</code> ou <code>CH340</code>) e marque <b>apagar o aparelho</b> quando perguntar.</li>
+      <li>Espere terminar (uns 2 minutos) e desligue/ligue o controlador.</li>
+    </ol>
+    <p>
+      <esp-web-install-button manifest="manifest.json">
+        <button slot="activate">Instalar</button>
+        <span slot="unsupported" class="warn">Esse navegador não grava pelo USB. Abra esta página no Chrome ou Edge do computador.</span>
+        <span slot="not-allowed" class="warn">A página precisa ser aberta por https.</span>
+      </esp-web-install-button>
+    </p>
+    <small>Se a porta não aparecer, troque o cabo USB-C (alguns só carregam) ou a porta do PC.</small>
+  </div>
+
+  <div class="card">
+    <b>Depois de instalar</b>
+    <ol>
+      <li>No celular, conecte na rede Wi-Fi <code>MBG-Som-LED</code> (senha <code>mbgsom123</code>).</li>
+      <li>Abra o app <b>MBG Som LED</b>.</li>
+    </ol>
+    <small>Quer voltar pro WLED? Use o instalador oficial em install.wled.me.</small>
+  </div>
+  <p><small id="ver"></small></p>
+</main>
+<script>
+  fetch('manifest.json').then(r => r.json()).then(m => {
+    document.getElementById('ver').textContent = 'Versão ' + m.version;
+  }).catch(() => {});
+</script>
+</body>
+</html>

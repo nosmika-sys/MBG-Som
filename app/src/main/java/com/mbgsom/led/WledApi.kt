@@ -73,12 +73,12 @@ class WledApi(private val networkProvider: () -> Network?) {
     @Volatile
     var host: String = "4.3.2.1"
 
-    private fun open(path: String): HttpURLConnection {
+    private fun open(path: String, readTimeout: Int = 6000): HttpURLConnection {
         val url = URL("http://$host$path")
         val net = networkProvider()
         val conn = (net?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
         conn.connectTimeout = 3000
-        conn.readTimeout = 6000
+        conn.readTimeout = readTimeout
         conn.useCaches = false
         return conn
     }
@@ -107,31 +107,56 @@ class WledApi(private val networkProvider: () -> Network?) {
         }
     }
 
-    /** Estado + info + efeitos + paletas, numa chamada só. */
-    suspend fun all(): JSONObject = JSONObject(get("/json"))
+    suspend fun info(): JSONObject = JSONObject(get("/api/info"))
+    suspend fun state(): JSONObject = JSONObject(get("/api/state"))
+    suspend fun effects(): JSONArray = JSONArray(get("/api/effects"))
+    suspend fun scenes(): JSONArray = JSONArray(get("/api/scenes"))
+    suspend fun config(): JSONObject = JSONObject(get("/api/config"))
+    suspend fun audio(): JSONObject = JSONObject(get("/api/audio"))
 
-    suspend fun state(): JSONObject = JSONObject(get("/json/state"))
+    suspend fun sendState(json: JSONObject): JSONObject = JSONObject(post("/api/state", json.toString()))
+    suspend fun sendScenes(json: JSONObject): JSONArray = JSONArray(post("/api/scenes", json.toString()))
+    suspend fun sendConfig(json: JSONObject): JSONObject = JSONObject(post("/api/config", json.toString()))
+    suspend fun factoryReset() { post("/api/reset", "{}") }
 
-    suspend fun fxdata(): JSONArray = JSONArray(get("/json/fxdata"))
-
-    suspend fun presets(): JSONObject = JSONObject(get("/presets.json"))
-
-    suspend fun cfg(): JSONObject = JSONObject(get("/json/cfg"))
-
-    suspend fun sendState(json: JSONObject) {
-        post("/json/state", json.toString())
-    }
-
-    suspend fun sendCfg(json: JSONObject) {
-        post("/json/cfg", json.toString())
-    }
+    /** Envia o firmware novo (multipart) e avisa o progresso de 0 a 1. */
+    suspend fun uploadFirmware(data: ByteArray, onProgress: (Float) -> Unit): Boolean =
+        withContext(Dispatchers.IO) {
+            val boundary = "----mbg" + System.currentTimeMillis()
+            val head = ("--$boundary\r\n" +
+                "Content-Disposition: form-data; name=\"firmware\"; filename=\"firmware.bin\"\r\n" +
+                "Content-Type: application/octet-stream\r\n\r\n").toByteArray()
+            val tail = "\r\n--$boundary--\r\n".toByteArray()
+            val c = open("/api/update", readTimeout = 60000)
+            try {
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+                c.setFixedLengthStreamingMode(head.size + data.size + tail.size)
+                c.outputStream.use { out ->
+                    out.write(head)
+                    var off = 0
+                    val chunk = 4096
+                    while (off < data.size) {
+                        val n = minOf(chunk, data.size - off)
+                        out.write(data, off, n)
+                        off += n
+                        onProgress(off.toFloat() / data.size)
+                    }
+                    out.write(tail)
+                }
+                c.responseCode in 200..299
+            } finally {
+                c.disconnect()
+            }
+        }
 }
 
-/** Procura o WLED: tenta 4.3.2.1 e depois todos os IPs da rede Wi-Fi atual. */
+/** Procura o controlador: tenta 4.3.2.1 e depois todos os IPs da rede Wi-Fi atual. */
 object Discovery {
 
     private fun probe(ip: String, network: Network?): Boolean = try {
-        val url = URL("http://$ip/json/info")
+        val url = URL("http://$ip/api/info")
         val c = (network?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
         c.connectTimeout = 500
         c.readTimeout = 1200
@@ -140,7 +165,7 @@ object Discovery {
                 false
             } else {
                 val body = c.inputStream.bufferedReader().use { it.readText() }
-                body.contains("\"leds\"") && body.contains("WLED", ignoreCase = true)
+                body.contains("MBG Som LED")
             }
         } finally {
             c.disconnect()

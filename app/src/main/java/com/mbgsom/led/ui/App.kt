@@ -1,10 +1,7 @@
 package com.mbgsom.led.ui
 
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.provider.Settings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,16 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -39,7 +33,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,7 +49,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mbgsom.led.UiState
@@ -67,7 +59,6 @@ fun App(vm: WledViewModel = viewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
-    var webOpen by rememberSaveable { mutableStateOf(false) }
     val snack = remember { SnackbarHostState() }
 
     LaunchedEffect(s.message) {
@@ -76,12 +67,6 @@ fun App(vm: WledViewModel = viewModel()) {
             snack.showSnackbar(m)
             vm.clearMessage()
         }
-    }
-
-    if (webOpen) {
-        BackHandler { webOpen = false }
-        WebPanel(s.host) { webOpen = false }
-        return
     }
 
     val editId = editing
@@ -122,7 +107,7 @@ fun App(vm: WledViewModel = viewModel()) {
                 .fillMaxSize()
         ) {
             when {
-                tab == 3 -> SettingsScreen(s, vm, openWeb = { webOpen = true })
+                tab == 3 -> SettingsScreen(s, vm)
                 !s.connected -> ConnectionPanel(s, vm)
                 tab == 0 -> ZonesScreen(s, vm, onEdit = { editing = it })
                 tab == 1 -> ScenesScreen(s, vm)
@@ -153,7 +138,13 @@ private fun TopBar(s: UiState, vm: WledViewModel) {
                 }
                 Switch(checked = s.on, enabled = s.connected, onCheckedChange = { vm.setPower(it) })
             }
-            if (s.connected) {
+            if (s.updating) {
+                Text("Atualizando o controlador… ${(s.updateProgress * 100).toInt()}%")
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { s.updateProgress },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                )
+            } else if (s.connected) {
                 LabeledSlider("Brilho geral", s.bri, 1..255) { vm.setBri(it) }
             }
         }
@@ -176,9 +167,9 @@ private fun ConnectionPanel(s: UiState, vm: WledViewModel) {
             style = MaterialTheme.typography.titleMedium,
         )
         Text(
-            "Em casa: o celular precisa estar no mesmo Wi-Fi que o controlador. " +
-                "No carro: conecte na rede WLED-AP (senha padrão wled1234) e, se o Android " +
-                "avisar que não tem internet, escolha manter conectado.",
+            "Conecte o celular na rede Wi-Fi MBG-Som-LED (senha padrão mbgsom123). " +
+                "Se o Android avisar que a rede não tem internet, escolha manter conectado. " +
+                "Se o controlador também estiver no Wi-Fi de casa, o app acha ele por lá.",
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -193,37 +184,5 @@ private fun ConnectionPanel(s: UiState, vm: WledViewModel) {
         ) {
             Text(if (s.scanning) "Procurando…" else "Procurar na rede")
         }
-    }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun WebPanel(host: String, onBack: () -> Unit) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Painel completo do WLED") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar")
-                    }
-                },
-            )
-        },
-    ) { pad ->
-        AndroidView(
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    webViewClient = WebViewClient()
-                    loadUrl("http://$host")
-                }
-            },
-            modifier = Modifier
-                .padding(pad)
-                .fillMaxSize(),
-        )
     }
 }

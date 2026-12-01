@@ -41,12 +41,12 @@ import com.mbgsom.led.Zone
 fun ZoneEditor(z: Zone, s: UiState, vm: WledViewModel, onBack: () -> Unit) {
     var slot by remember { mutableIntStateOf(0) }
     var showFx by remember { mutableStateOf(false) }
-    var showPal by remember { mutableStateOf(false) }
     var showRange by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    val fxName = s.effects.getOrNull(z.fx) ?: "Efeito ${z.fx}"
-    val palName = s.palettes.getOrNull(z.pal) ?: "Paleta ${z.pal}"
+    val meta = s.effect(z.fx)
+    val fxName = meta?.name ?: "Efeito ${z.fx}"
+    val nColors = meta?.colors ?: 3
 
     Scaffold(
         topBar = {
@@ -74,36 +74,46 @@ fun ZoneEditor(z: Zone, s: UiState, vm: WledViewModel, onBack: () -> Unit) {
         ) {
             Section("Efeito") {
                 OutlinedButton(onClick = { showFx = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (z.fx in s.audioFx) "$fxName  ♪" else fxName)
+                    Text(if (meta?.audio == true) "$fxName  ♪" else fxName)
                 }
-                LabeledSlider("Velocidade", z.sx) { vm.zoneSpeed(z.id, it) }
-                LabeledSlider("Intensidade", z.ix) { vm.zoneIntensity(z.id, it) }
-                Text("Paleta de cores", style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { showPal = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(palName)
+                val sxLabel = meta?.sxLabel ?: "Velocidade"
+                val ixLabel = meta?.ixLabel ?: "Intensidade"
+                if (sxLabel != "—") LabeledSlider(sxLabel, z.sx) { vm.zoneSpeed(z.id, it) }
+                if (ixLabel != "—") LabeledSlider(ixLabel, z.ix) { vm.zoneIntensity(z.id, it) }
+                if (meta?.audio == true) {
+                    Text(
+                        "Efeito de música: reage ao microfone do controlador.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
 
             Section("Cores") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Principal", "Fundo", "Detalhe").forEachIndexed { i, label ->
-                        FilterChip(
-                            selected = slot == i,
-                            onClick = { slot = i },
-                            label = { Text(label) },
-                        )
+                if (nColors == 0) {
+                    Text(
+                        "Esse efeito usa as cores dele mesmo (arco-íris/fogo).",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    val labels = listOf("Cor 1", "Cor 2", "Cor 3").take(nColors)
+                    val active = if (slot >= nColors) 0 else slot
+                    if (nColors > 1) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            labels.forEachIndexed { i, label ->
+                                FilterChip(
+                                    selected = active == i,
+                                    onClick = { slot = i },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
                     }
+                    ColorPicker(
+                        key = "${z.id}-$active",
+                        color = z.colors.getOrElse(active) { android.graphics.Color.BLACK },
+                        onChange = { vm.zoneColor(z.id, active, it) },
+                    )
                 }
-                ColorPicker(
-                    key = "${z.id}-$slot",
-                    color = z.colors.getOrElse(slot) { android.graphics.Color.BLACK },
-                    onChange = { vm.zoneColor(z.id, slot, it) },
-                )
-                Text(
-                    "Muitos efeitos usam a cor principal; alguns usam as três. " +
-                        "A paleta \"Default\" segue as cores daqui.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
             }
 
             Section("Brilho da zona") {
@@ -137,9 +147,7 @@ fun ZoneEditor(z: Zone, s: UiState, vm: WledViewModel, onBack: () -> Unit) {
     }
 
     if (showFx) {
-        val items = s.effects.mapIndexedNotNull { i, n ->
-            if (i in s.hiddenFx || n.isBlank() || n == "RSVD" || n == "-") null else i to n
-        }.sortedWith(compareBy<Pair<Int, String>>({ it.first != 0 }, { it.second.lowercase() }))
+        val items = s.effects.map { it.id to it.name }
         PickerDialog(
             title = "Escolher efeito",
             items = items,
@@ -148,16 +156,6 @@ fun ZoneEditor(z: Zone, s: UiState, vm: WledViewModel, onBack: () -> Unit) {
             markLabel = "Só efeitos de música ♪",
             onPick = { vm.zoneFx(z.id, it) },
             onDismiss = { showFx = false },
-        )
-    }
-    if (showPal) {
-        val items = s.palettes.mapIndexedNotNull { i, n -> if (n.isBlank()) null else i to n }
-        PickerDialog(
-            title = "Escolher paleta",
-            items = items,
-            current = z.pal,
-            onPick = { vm.zonePalette(z.id, it) },
-            onDismiss = { showPal = false },
         )
     }
     if (showRange) {

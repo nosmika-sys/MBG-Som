@@ -3,7 +3,7 @@ package com.mbgsom.led
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Uma zona = um segmento do WLED. start inclusivo, stop exclusivo (igual ao WLED). */
+/** Uma zona da fita. start inclusivo, stop exclusivo. */
 data class Zone(
     val id: Int,
     val name: String,
@@ -15,26 +15,63 @@ data class Zone(
     val fx: Int,
     val sx: Int,
     val ix: Int,
-    val pal: Int,
     val rev: Boolean,
     val mi: Boolean,
+) {
+    val count: Int get() = stop - start
+}
+
+data class EffectMeta(
+    val id: Int,
+    val name: String,
+    val audio: Boolean,
+    val colors: Int,
+    val sxLabel: String,
+    val ixLabel: String,
 )
 
 data class DeviceInfo(
     val name: String,
-    val version: String,
+    val fw: String,
     val ledCount: Int,
-    val maxSeg: Int,
+    val maxZones: Int,
+    val mic: Boolean,
+    val staIp: String,
 )
 
 data class Scene(val id: Int, val name: String)
 
-data class AudioSettings(
-    val enabled: Boolean,
+data class HwCfg(
+    val leds: Int,
+    val dataPin: Int,
+    val order: Int,
+    val relayPin: Int,
+    val relayHigh: Boolean,
+    val mAPerLed: Int,
+    val maxmA: Int,
+)
+
+data class AudioCfg(
+    val type: Int,
+    val pinData: Int,
+    val pinClk: Int,
+    val pinWs: Int,
+    val channel: Int,
     val gain: Int,
     val squelch: Int,
-    val agc: Int,
+    val agc: Boolean,
 )
+
+data class WifiCfg(
+    val apName: String,
+    val apPass: String,
+    val staSsid: String,
+    val staPass: String,
+)
+
+data class FullConfig(val hw: HwCfg, val audio: AudioCfg, val wifi: WifiCfg)
+
+data class AudioLevels(val mic: Boolean, val vol: Float, val bands: List<Float>)
 
 data class UiState(
     val host: String = "4.3.2.1",
@@ -46,14 +83,17 @@ data class UiState(
     val bri: Int = 128,
     val zones: List<Zone> = emptyList(),
     val info: DeviceInfo? = null,
-    val effects: List<String> = emptyList(),
-    val palettes: List<String> = emptyList(),
-    val audioFx: Set<Int> = emptySet(),
-    val hiddenFx: Set<Int> = emptySet(),
+    val effects: List<EffectMeta> = emptyList(),
     val scenes: List<Scene> = emptyList(),
-    val audio: AudioSettings? = null,
+    val config: FullConfig? = null,
     val message: String? = null,
-)
+    val updating: Boolean = false,
+    val updateProgress: Float = 0f,
+    val bundledFw: String = "",
+) {
+    val audioFx: Set<Int> get() = effects.filter { it.audio }.map { it.id }.toSet()
+    fun effect(id: Int): EffectMeta? = effects.find { it.id == id }
+}
 
 object Parse {
 
@@ -63,94 +103,134 @@ object Parse {
     }
 
     fun zones(state: JSONObject): List<Zone> {
-        val segs = state.optJSONArray("seg") ?: return emptyList()
+        val arr = state.optJSONArray("zones") ?: return emptyList()
         val list = mutableListOf<Zone>()
-        for (i in 0 until segs.length()) {
-            val s = segs.optJSONObject(i) ?: continue
-            val stop = s.optInt("stop", 0)
-            if (stop <= 0) continue
-            val id = s.optInt("id", i)
-            val colArr = s.optJSONArray("col")
-            val cols = (0 until 3).map { idx -> color(colArr?.optJSONArray(idx)) }
-            val rawName = s.optString("n", "")
+        for (i in 0 until arr.length()) {
+            val z = arr.optJSONObject(i) ?: continue
+            val id = z.optInt("id", i)
+            val start = z.optInt("start", 0)
+            val count = z.optInt("count", 0)
+            val colArr = z.optJSONArray("col")
+            val name = z.optString("n", "")
             list.add(
                 Zone(
                     id = id,
-                    name = if (rawName.isBlank()) "Zona ${id + 1}" else rawName,
-                    start = s.optInt("start", 0),
-                    stop = stop,
-                    on = s.optBoolean("on", true),
-                    bri = s.optInt("bri", 255),
-                    colors = cols,
-                    fx = s.optInt("fx", 0),
-                    sx = s.optInt("sx", 128),
-                    ix = s.optInt("ix", 128),
-                    pal = s.optInt("pal", 0),
-                    rev = s.optBoolean("rev", false),
-                    mi = s.optBoolean("mi", false),
+                    name = if (name.isBlank()) "Zona ${id + 1}" else name,
+                    start = start,
+                    stop = start + count,
+                    on = z.optBoolean("on", true),
+                    bri = z.optInt("bri", 255),
+                    colors = (0 until 3).map { color(colArr?.optJSONArray(it)) },
+                    fx = z.optInt("fx", 0),
+                    sx = z.optInt("sx", 128),
+                    ix = z.optInt("ix", 128),
+                    rev = z.optBoolean("rev", false),
+                    mi = z.optBoolean("mi", false),
                 )
             )
         }
         return list
     }
 
-    fun names(arr: JSONArray?): List<String> {
-        if (arr == null) return emptyList()
-        return (0 until arr.length()).map { arr.optString(it, "") }
+    fun zoneJson(z: Zone, id: Int = z.id): JSONObject {
+        val cols = JSONArray()
+        z.colors.forEach { c ->
+            cols.put(
+                JSONArray().put(android.graphics.Color.red(c))
+                    .put(android.graphics.Color.green(c))
+                    .put(android.graphics.Color.blue(c))
+            )
+        }
+        return JSONObject()
+            .put("id", id)
+            .put("n", z.name)
+            .put("start", z.start)
+            .put("count", z.count)
+            .put("fx", z.fx)
+            .put("sx", z.sx)
+            .put("ix", z.ix)
+            .put("bri", z.bri)
+            .put("on", z.on)
+            .put("rev", z.rev)
+            .put("mi", z.mi)
+            .put("col", cols)
     }
 
-    fun info(info: JSONObject): DeviceInfo {
-        val leds = info.optJSONObject("leds")
-        return DeviceInfo(
-            name = info.optString("name", "WLED"),
-            version = info.optString("ver", "?"),
-            ledCount = leds?.optInt("count", 0) ?: 0,
-            maxSeg = leds?.optInt("maxseg", 16) ?: 16,
+    fun effects(arr: JSONArray): List<EffectMeta> = (0 until arr.length()).mapNotNull { i ->
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        EffectMeta(
+            id = o.optInt("id", i),
+            name = o.optString("name", "Efeito $i"),
+            audio = o.optBoolean("audio", false),
+            colors = o.optInt("colors", 1),
+            sxLabel = o.optString("sx", "Velocidade"),
+            ixLabel = o.optString("ix", "Intensidade"),
         )
     }
 
-    /**
-     * /json/fxdata: cada efeito tem "sliders;cores;paleta;flags;...".
-     * Flags: '1' = 1D, '2' = 2D, 'v' = reage ao volume, 'f' = reage a frequências.
-     * Retorna (efeitos de música, efeitos só-2D que não servem pra fita).
-     */
-    fun fxFlags(fxdata: JSONArray?): Pair<Set<Int>, Set<Int>> {
-        if (fxdata == null) return emptySet<Int>() to emptySet<Int>()
-        val audio = mutableSetOf<Int>()
-        val only2d = mutableSetOf<Int>()
-        for (i in 0 until fxdata.length()) {
-            val parts = fxdata.optString(i, "").split(";")
-            if (parts.size >= 4) {
-                val flags = parts[3]
-                if (flags.contains('v') || flags.contains('f')) audio.add(i)
-                if (flags.contains('2') && !flags.contains('1')) only2d.add(i)
-            }
-        }
-        return audio to only2d
-    }
+    fun info(o: JSONObject) = DeviceInfo(
+        name = o.optString("name", "MBG Som LED"),
+        fw = o.optString("fw", "?"),
+        ledCount = o.optInt("leds", 0),
+        maxZones = o.optInt("maxZones", 12),
+        mic = o.optBoolean("mic", false),
+        staIp = o.optString("staIp", ""),
+    )
 
-    fun scenes(presets: JSONObject): List<Scene> {
-        val out = mutableListOf<Scene>()
-        val keys = presets.keys()
-        while (keys.hasNext()) {
-            val k = keys.next()
-            val id = k.toIntOrNull() ?: continue
-            if (id == 0) continue
-            val p = presets.optJSONObject(k) ?: continue
-            val n = p.optString("n", "")
-            out.add(Scene(id, if (n.isBlank()) "Cena $id" else n))
-        }
-        return out.sortedBy { it.id }
-    }
+    fun scenes(arr: JSONArray): List<Scene> = (0 until arr.length()).mapNotNull { i ->
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        Scene(o.optInt("id"), o.optString("name", "Cena"))
+    }.sortedBy { it.id }
 
-    fun audio(cfg: JSONObject): AudioSettings? {
-        val ar = cfg.optJSONObject("um")?.optJSONObject("AudioReactive") ?: return null
-        val conf = ar.optJSONObject("config")
-        return AudioSettings(
-            enabled = ar.optBoolean("enabled", false),
-            gain = conf?.optInt("gain", 60) ?: 60,
-            squelch = conf?.optInt("squelch", 10) ?: 10,
-            agc = conf?.optInt("AGC", 0) ?: 0,
+    fun config(o: JSONObject): FullConfig {
+        val h = o.optJSONObject("hw") ?: JSONObject()
+        val a = o.optJSONObject("audio") ?: JSONObject()
+        val w = o.optJSONObject("wifi") ?: JSONObject()
+        return FullConfig(
+            hw = HwCfg(
+                leds = h.optInt("leds", 60),
+                dataPin = h.optInt("dataPin", 16),
+                order = h.optInt("order", 0),
+                relayPin = h.optInt("relayPin", 12),
+                relayHigh = h.optBoolean("relayHigh", true),
+                mAPerLed = h.optInt("mAPerLed", 15),
+                maxmA = h.optInt("maxmA", 4000),
+            ),
+            audio = AudioCfg(
+                type = a.optInt("type", 1),
+                pinData = a.optInt("pinData", 32),
+                pinClk = a.optInt("pinClk", 15),
+                pinWs = a.optInt("pinWs", -1),
+                channel = a.optInt("channel", 0),
+                gain = a.optInt("gain", 40),
+                squelch = a.optInt("squelch", 10),
+                agc = a.optBoolean("agc", true),
+            ),
+            wifi = WifiCfg(
+                apName = w.optString("apName", "MBG-Som-LED"),
+                apPass = w.optString("apPass", ""),
+                staSsid = w.optString("staSsid", ""),
+                staPass = w.optString("staPass", ""),
+            ),
         )
     }
+
+    fun audio(o: JSONObject): AudioLevels {
+        val b = o.optJSONArray("bands")
+        val bands = if (b == null) emptyList() else (0 until b.length()).map { b.optDouble(it, 0.0).toFloat() }
+        return AudioLevels(o.optBoolean("mic", false), o.optDouble("vol", 0.0).toFloat(), bands)
+    }
+
+    fun hwJson(h: HwCfg) = JSONObject()
+        .put("leds", h.leds).put("dataPin", h.dataPin).put("order", h.order)
+        .put("relayPin", h.relayPin).put("relayHigh", h.relayHigh)
+        .put("mAPerLed", h.mAPerLed).put("maxmA", h.maxmA)
+
+    fun audioJson(a: AudioCfg) = JSONObject()
+        .put("type", a.type).put("pinData", a.pinData).put("pinClk", a.pinClk).put("pinWs", a.pinWs)
+        .put("channel", a.channel).put("gain", a.gain).put("squelch", a.squelch).put("agc", a.agc)
+
+    fun wifiJson(w: WifiCfg) = JSONObject()
+        .put("apName", w.apName).put("apPass", w.apPass)
+        .put("staSsid", w.staSsid).put("staPass", w.staPass)
 }
