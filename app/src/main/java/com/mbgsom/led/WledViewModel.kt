@@ -28,13 +28,23 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
 
     private val pending = mutableMapOf<String, Job>()
     private var lastSend = 0L
+    private var lastScan = 0L
 
     init {
         api.host = _state.value.host
         binder.start()
         viewModelScope.launch {
             while (isActive) {
-                if (!_state.value.connected) fullRefresh() else lightRefresh()
+                if (!_state.value.connected) {
+                    fullRefresh()
+                    if (!_state.value.connected && !_state.value.scanning &&
+                        System.currentTimeMillis() - lastScan > 20000
+                    ) {
+                        scanNow()
+                    }
+                } else {
+                    lightRefresh()
+                }
                 delay(if (_state.value.connected) 8000L else 3000L)
             }
         }
@@ -368,6 +378,28 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- conexão ----------
+
+    fun scan() {
+        viewModelScope.launch { scanNow(manual = true) }
+    }
+
+    private suspend fun scanNow(manual: Boolean = false) {
+        if (_state.value.scanning) return
+        lastScan = System.currentTimeMillis()
+        _state.update { it.copy(scanning = true) }
+        val found = runCatching { Discovery.find(binder.localIpv4(), binder.network) }.getOrNull()
+        _state.update { it.copy(scanning = false) }
+        if (found != null) {
+            if (found != _state.value.host) {
+                prefs.edit().putString("host", found).apply()
+                api.host = found
+                _state.update { it.copy(host = found, message = "Controlador encontrado em $found") }
+            }
+            fullRefresh()
+        } else if (manual) {
+            _state.update { it.copy(message = "Não achei nenhum WLED nessa rede Wi-Fi") }
+        }
+    }
 
     fun setHost(host: String) {
         val h = host.trim().removePrefix("http://").removeSuffix("/")

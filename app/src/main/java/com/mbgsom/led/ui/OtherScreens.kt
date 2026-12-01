@@ -222,6 +222,11 @@ fun SettingsScreen(s: UiState, vm: WledViewModel, openWeb: () -> Unit) {
                 Text("Conectar")
             }
             OutlinedButton(
+                onClick = { vm.scan() },
+                enabled = !s.scanning,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (s.scanning) "Procurando…" else "Procurar automaticamente") }
+            OutlinedButton(
                 onClick = { ctx.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Abrir Wi-Fi do celular") }

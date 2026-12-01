@@ -171,10 +171,14 @@ private fun ConnectionPanel(s: UiState, vm: WledViewModel) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         CircularProgressIndicator()
-        Text("Procurando o controlador em ${s.host}…", style = MaterialTheme.typography.titleMedium)
         Text(
-            "No carro: conecte o celular na rede Wi-Fi WLED-AP (senha padrão wled1234). " +
-                "Se o Android avisar que a rede não tem internet, escolha manter conectado.",
+            if (s.scanning) "Procurando o controlador na rede…" else "Tentando conectar em ${s.host}…",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            "Em casa: o celular precisa estar no mesmo Wi-Fi que o controlador. " +
+                "No carro: conecte na rede WLED-AP (senha padrão wled1234) e, se o Android " +
+                "avisar que não tem internet, escolha manter conectado.",
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -182,8 +186,12 @@ private fun ConnectionPanel(s: UiState, vm: WledViewModel) {
             onClick = { ctx.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Abrir Wi-Fi do celular") }
-        OutlinedButton(onClick = { vm.refresh() }, modifier = Modifier.fillMaxWidth()) {
-            Text("Tentar de novo")
+        OutlinedButton(
+            onClick = { vm.scan() },
+            enabled = !s.scanning,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (s.scanning) "Procurando…" else "Procurar na rede")
         }
     }
 }

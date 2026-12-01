@@ -40,6 +40,7 @@ data class UiState(
     val host: String = "4.3.2.1",
     val connected: Boolean = false,
     val busy: Boolean = false,
+    val scanning: Boolean = false,
     val error: String? = null,
     val on: Boolean = false,
     val bri: Int = 128,

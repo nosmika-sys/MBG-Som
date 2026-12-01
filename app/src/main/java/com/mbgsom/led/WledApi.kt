@@ -2,10 +2,17 @@ package com.mbgsom.led
 
 import android.content.Context
 import android.net.ConnectivityManager
+import java.net.Inet4Address
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -46,6 +53,13 @@ class WifiBinder(context: Context) {
         }
         callback = cb
         runCatching { cm.registerNetworkCallback(request, cb) }
+    }
+
+    /** IP do celular na rede Wi-Fi atual (pra saber qual faixa procurar). */
+    fun localIpv4(): Inet4Address? {
+        val net = network ?: return null
+        val lp = runCatching { cm.getLinkProperties(net) }.getOrNull() ?: return null
+        return lp.linkAddresses.map { it.address }.filterIsInstance<Inet4Address>().firstOrNull()
     }
 
     fun stop() {
@@ -110,5 +124,55 @@ class WledApi(private val networkProvider: () -> Network?) {
 
     suspend fun sendCfg(json: JSONObject) {
         post("/json/cfg", json.toString())
+    }
+}
+
+/** Procura o WLED: tenta 4.3.2.1 e depois todos os IPs da rede Wi-Fi atual. */
+object Discovery {
+
+    private fun probe(ip: String, network: Network?): Boolean = try {
+        val url = URL("http://$ip/json/info")
+        val c = (network?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
+        c.connectTimeout = 500
+        c.readTimeout = 1200
+        try {
+            if (c.responseCode != 200) {
+                false
+            } else {
+                val body = c.inputStream.bufferedReader().use { it.readText() }
+                body.contains("\"leds\"") && body.contains("WLED", ignoreCase = true)
+            }
+        } finally {
+            c.disconnect()
+        }
+    } catch (e: Exception) {
+        false
+    }
+
+    suspend fun find(local: Inet4Address?, network: Network?): String? = coroutineScope {
+        val candidates = mutableListOf("4.3.2.1")
+        if (local != null) {
+            val b = local.address
+            val prefix = "${b[0].toInt() and 255}.${b[1].toInt() and 255}.${b[2].toInt() and 255}"
+            val own = b[3].toInt() and 255
+            for (i in 1..254) if (i != own) candidates.add("$prefix.$i")
+        }
+        val result = CompletableDeferred<String?>()
+        val sem = Semaphore(48)
+        val jobs = candidates.distinct().map { ip ->
+            launch(Dispatchers.IO) {
+                sem.withPermit {
+                    if (!result.isCompleted && probe(ip, network)) result.complete(ip)
+                }
+            }
+        }
+        val waiter = launch {
+            jobs.joinAll()
+            result.complete(null)
+        }
+        val found = result.await()
+        jobs.forEach { it.cancel() }
+        waiter.cancel()
+        found
     }
 }
