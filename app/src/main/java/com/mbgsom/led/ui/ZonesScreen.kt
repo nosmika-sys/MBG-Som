@@ -7,13 +7,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,10 +64,14 @@ fun ZonesScreen(s: UiState, vm: WledViewModel, onEdit: (Int) -> Unit) {
             }
         }
         item {
-            Text(
-                "Fita com $total LEDs. Toque numa zona pra configurar.",
-                style = MaterialTheme.typography.bodySmall,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "Fita com $total LEDs. Toque numa zona pra configurar. " +
+                        "Trecho escuro na barra = LEDs fora de qualquer zona (apagados).",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                StripMap(s.zones, total)
+            }
         }
         items(s.zones, key = { it.id }) { z ->
             ZoneCard(
@@ -98,6 +105,37 @@ fun ZonesScreen(s: UiState, vm: WledViewModel, onEdit: (Int) -> Unit) {
             onConfirm = { txt -> txt.toIntOrNull()?.let { vm.splitEqual(it) } },
             onDismiss = { showSplit = false },
         )
+    }
+}
+
+/** Barra mostrando onde cada zona fica na fita. */
+@Composable
+private fun StripMap(zones: List<Zone>, total: Int) {
+    if (total <= 0) return
+    val parts = mutableListOf<Pair<Int, Color>>()
+    var pos = 0
+    zones.sortedBy { it.start }.forEach { z ->
+        val st = z.start.coerceIn(pos, total)
+        val en = z.stop.coerceIn(st, total)
+        if (st > pos) parts.add((st - pos) to Color(0xFF2A2A33))
+        if (en > st) parts.add((en - st) to if (z.on) Color(z.colors[0]) else Color(0xFF55555F))
+        pos = maxOf(pos, en)
+    }
+    if (pos < total) parts.add((total - pos) to Color(0xFF2A2A33))
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(14.dp)
+            .clip(RoundedCornerShape(7.dp))
+    ) {
+        parts.forEach { (len, c) ->
+            Box(
+                Modifier
+                    .weight(len.toFloat())
+                    .fillMaxHeight()
+                    .background(c)
+            )
+        }
     }
 }
 

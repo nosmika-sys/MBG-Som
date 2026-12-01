@@ -208,38 +208,97 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Ajusta as outras zonas pra não ficarem por cima da faixa [start, stop):
+     * zona coberta inteira some, zona que encosta é cortada, e zona que fica dos
+     * dois lados vira duas (a parte da direita ganha um id novo com os mesmos ajustes).
+     */
+    private fun fixOverlaps(
+        start: Int,
+        stop: Int,
+        excludeId: Int,
+        freeIds: MutableList<Int>,
+    ): List<JSONObject> {
+        val out = mutableListOf<JSONObject>()
+        for (z in _state.value.zones) {
+            if (z.id == excludeId) continue
+            if (z.stop <= start || z.start >= stop) continue // não encosta
+            val keepLeft = z.start < start
+            val keepRight = z.stop > stop
+            when {
+                !keepLeft && !keepRight ->
+                    out.add(JSONObject().put("id", z.id).put("stop", 0))
+                keepLeft && !keepRight ->
+                    out.add(JSONObject().put("id", z.id).put("start", z.start).put("stop", start))
+                !keepLeft && keepRight ->
+                    out.add(JSONObject().put("id", z.id).put("start", stop).put("stop", z.stop))
+                else -> {
+                    out.add(JSONObject().put("id", z.id).put("start", z.start).put("stop", start))
+                    val rightId = freeIds.removeFirstOrNull()
+                    if (rightId != null) out.add(copyOf(z, rightId, stop, z.stop, "${z.name} 2"))
+                }
+            }
+        }
+        return out
+    }
+
+    private fun copyOf(z: Zone, id: Int, start: Int, stop: Int, name: String): JSONObject {
+        val cols = JSONArray()
+        z.colors.forEach { c ->
+            cols.put(
+                JSONArray().put(android.graphics.Color.red(c))
+                    .put(android.graphics.Color.green(c))
+                    .put(android.graphics.Color.blue(c))
+            )
+        }
+        return JSONObject().put("id", id).put("start", start).put("stop", stop).put("n", name)
+            .put("on", z.on).put("bri", z.bri).put("fx", z.fx).put("sx", z.sx).put("ix", z.ix)
+            .put("pal", z.pal).put("rev", z.rev).put("mi", z.mi).put("col", cols)
+    }
+
+    private fun freeIds(): MutableList<Int> {
+        val s = _state.value
+        val used = s.zones.map { it.id }.toSet()
+        return (0 until (s.info?.maxSeg ?: 16)).filter { it !in used }.toMutableList()
+    }
+
     /** Nome e tamanho. start inclusivo, stop exclusivo. */
     fun zoneSetup(id: Int, name: String, start: Int, stop: Int) {
-        changeZone(id, "setup", 0, { it.copy(name = name, start = start, stop = stop) }) {
-            put("n", name)
-            put("start", start)
-            put("stop", stop)
-        }
         viewModelScope.launch {
-            delay(600)
-            fullRefresh()
+            val free = freeIds()
+            val arr = JSONArray()
+            fixOverlaps(start, stop, id, free).forEach { arr.put(it) }
+            arr.put(JSONObject().put("id", id).put("n", name).put("start", start).put("stop", stop))
+            try {
+                lastSend = System.currentTimeMillis()
+                api.sendState(JSONObject().put("seg", arr))
+                delay(400)
+                fullRefresh()
+            } catch (e: Exception) {
+                _state.update { it.copy(message = "Não consegui mudar a zona") }
+            }
         }
     }
 
     fun addZone(name: String, start: Int, stop: Int) {
         viewModelScope.launch {
-            val s = _state.value
-            val used = s.zones.map { it.id }.toSet()
-            val max = s.info?.maxSeg ?: 16
-            val newId = (0 until max).firstOrNull { it !in used }
+            val max = _state.value.info?.maxSeg ?: 16
+            val free = freeIds()
+            val newId = free.removeFirstOrNull()
             if (newId == null) {
                 _state.update { it.copy(message = "Limite de $max zonas atingido") }
                 return@launch
             }
+            val arr = JSONArray()
+            fixOverlaps(start, stop, -1, free).forEach { arr.put(it) }
+            arr.put(
+                JSONObject().put("id", newId).put("start", start).put("stop", stop)
+                    .put("n", name).put("on", true).put("bri", 255)
+            )
             try {
-                api.sendState(seg(newId) {
-                    put("start", start)
-                    put("stop", stop)
-                    put("n", name)
-                    put("on", true)
-                    put("bri", 255)
-                })
-                delay(300)
+                lastSend = System.currentTimeMillis()
+                api.sendState(JSONObject().put("seg", arr))
+                delay(400)
                 fullRefresh()
                 _state.update { it.copy(message = "Zona \"$name\" criada") }
             } catch (e: Exception) {
