@@ -1,0 +1,221 @@
+package com.mbgsom.led.ui
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.provider.Settings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mbgsom.led.UiState
+import com.mbgsom.led.WledViewModel
+
+@Composable
+fun App(vm: WledViewModel = viewModel()) {
+    val s by vm.state.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var editing by rememberSaveable { mutableStateOf<Int?>(null) }
+    var webOpen by rememberSaveable { mutableStateOf(false) }
+    val snack = remember { SnackbarHostState() }
+
+    LaunchedEffect(s.message) {
+        val m = s.message
+        if (m != null) {
+            snack.showSnackbar(m)
+            vm.clearMessage()
+        }
+    }
+
+    if (webOpen) {
+        BackHandler { webOpen = false }
+        WebPanel(s.host) { webOpen = false }
+        return
+    }
+
+    val editId = editing
+    val editZone = if (editId != null) s.zones.find { it.id == editId } else null
+    if (editZone != null) {
+        BackHandler { editing = null }
+        ZoneEditor(editZone, s, vm, onBack = { editing = null })
+        return
+    }
+
+    Scaffold(
+        topBar = { TopBar(s, vm) },
+        snackbarHost = { SnackbarHost(snack) },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = tab == 0, onClick = { tab = 0 },
+                    icon = { Icon(Icons.Filled.Menu, null) }, label = { Text("Zonas") },
+                )
+                NavigationBarItem(
+                    selected = tab == 1, onClick = { tab = 1 },
+                    icon = { Icon(Icons.Filled.Star, null) }, label = { Text("Cenas") },
+                )
+                NavigationBarItem(
+                    selected = tab == 2, onClick = { tab = 2 },
+                    icon = { Icon(Icons.Filled.PlayArrow, null) }, label = { Text("Som") },
+                )
+                NavigationBarItem(
+                    selected = tab == 3, onClick = { tab = 3 },
+                    icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Config") },
+                )
+            }
+        },
+    ) { pad ->
+        Box(
+            Modifier
+                .padding(pad)
+                .fillMaxSize()
+        ) {
+            when {
+                tab == 3 -> SettingsScreen(s, vm, openWeb = { webOpen = true })
+                !s.connected -> ConnectionPanel(s, vm)
+                tab == 0 -> ZonesScreen(s, vm, onEdit = { editing = it })
+                tab == 1 -> ScenesScreen(s, vm)
+                else -> SoundScreen(s, vm)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopBar(s: UiState, vm: WledViewModel) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(if (s.connected) Color(0xFF2DFF8A) else Color(0xFFFF4D4D))
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("MBG Som LED", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        if (s.connected) "Conectado • ${s.info?.ledCount ?: 0} LEDs" else "Desconectado",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(checked = s.on, enabled = s.connected, onCheckedChange = { vm.setPower(it) })
+            }
+            if (s.connected) {
+                LabeledSlider("Brilho geral", s.bri, 1..255) { vm.setBri(it) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionPanel(s: UiState, vm: WledViewModel) {
+    val ctx = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        CircularProgressIndicator()
+        Text("Procurando o controlador em ${s.host}…", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "No carro: conecte o celular na rede Wi-Fi WLED-AP (senha padrão wled1234). " +
+                "Se o Android avisar que a rede não tem internet, escolha manter conectado.",
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Button(
+            onClick = { ctx.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Abrir Wi-Fi do celular") }
+        OutlinedButton(onClick = { vm.refresh() }, modifier = Modifier.fillMaxWidth()) {
+            Text("Tentar de novo")
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WebPanel(host: String, onBack: () -> Unit) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Painel completo do WLED") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar")
+                    }
+                },
+            )
+        },
+    ) { pad ->
+        AndroidView(
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    webViewClient = WebViewClient()
+                    loadUrl("http://$host")
+                }
+            },
+            modifier = Modifier
+                .padding(pad)
+                .fillMaxSize(),
+        )
+    }
+}
