@@ -9,7 +9,6 @@
 #define C_NAT "Natureza"
 #define C_SIN "Sinalização"
 #define C_MUS "Música"
-#define C_PAN "Painel"
 
 // A ordem define o número do efeito: novos efeitos entram SEMPRE no fim
 // (as cenas salvas guardam o número).
@@ -65,17 +64,7 @@ const EffectInfo EFFECTS[] = {
   {"Pontos do espectro",    true,  0, "Queda",      "Sensibilidade",     C_MUS},  // 47
   {"Espectro do centro",    true,  3, "Suavidade",  "Sensibilidade",     C_MUS},  // 48
   {"Medidor duplo",         true,  3, "Queda",      "Sensibilidade",     C_MUS},  // 49
-  // ---- painel (matriz): use numa zona marcada como painel ----
-  {"Equalizador",           true,  3, "Queda",      "Sensibilidade",     C_PAN},  // 50
-  {"VU painel",             true,  3, "Queda",      "Sensibilidade",     C_PAN},  // 51
-  {"Ondas na batida 2D",    true,  2, "Velocidade", "Sensibilidade",     C_PAN},  // 52
-  {"Pulso do centro",       true,  2, "Queda",      "Sensibilidade",     C_PAN},  // 53
-  {"Fogo largo",            false, 0, "Faíscas",    "Altura da chama",   C_PAN},  // 54
-  {"Chuva digital",         false, 1, "Velocidade", "Quantidade",        C_PAN},  // 55
-  {"Arco-íris diagonal",    false, 0, "Velocidade", "Tamanho das cores", C_PAN},  // 56
-  {"Plasma",                false, 0, "Velocidade", "Tamanho",           C_PAN},  // 57
 };
-static const uint8_t FIRST_PANEL_FX = 50;
 const uint8_t EFFECT_COUNT = sizeof(EFFECTS) / sizeof(EFFECTS[0]);
 
 struct ZoneState {
@@ -94,7 +83,6 @@ struct ZoneState {
   float comet[4];
   uint32_t frame;
   uint32_t t0;
-  float colPeak[64];
   float ballH[4];
   float ballV[4];
   uint32_t ballT[4];
@@ -121,7 +109,6 @@ void resetZoneState(uint8_t zi) {
   s.frame = 0;
   s.t0 = 0;
   for (int i = 0; i < 4; i++) { s.ballH[i] = 0; s.ballV[i] = 0; s.ballT[i] = 0; }
-  for (int i = 0; i < 64; i++) s.colPeak[i] = 0;
 }
 
 static bool ensureBuf(uint8_t zi, uint16_t L) {
@@ -672,164 +659,9 @@ static void draw(uint8_t zi, uint16_t L) {
   }
 }
 
-// ---------------- painel (matriz) ----------------
-// buffer lógico em colunas: índice = x * H + y  (y = 0 é a base da coluna)
-static void draw2D(uint8_t zi, uint16_t W, uint16_t H) {
-  Zone& z = zones[zi];
-  ZoneState& s = zs[zi];
-  CRGB* b = s.buf;
-  const uint16_t L = W * H;
-  uint32_t now = millis();
-  float dt = (now - s.lastMs) / 1000.0f;
-  if (dt > 0.2f) dt = 0.2f;
-  s.lastMs = now;
-  s.frame++;
-  const float sens = z.ix / 128.0f;
-  auto XY = [&](int x, int y) -> CRGB& { return b[x * H + y]; };
-  const float cx = (W - 1) / 2.0f, cy = (H - 1) / 2.0f;
-
-  switch (z.fx) {
-    case 50: {  // Equalizador: uma faixa de frequência por coluna
-      float smooth = 0.55f + (z.sx / 255.0f) * 0.4f;
-      for (int k = 0; k < NUM_BANDS; k++) {
-        float v = clamp01(audioData.bands[k] * sens);
-        s.spec[k] = v > s.spec[k] ? v : s.spec[k] * smooth;
-      }
-      fill_solid(b, L, CRGB::Black);
-      for (uint16_t x = 0; x < W && x < 64; x++) {
-        int b0 = x * NUM_BANDS / W, b1 = max<int>(b0 + 1, (x + 1) * NUM_BANDS / W);
-        float v = 0;
-        for (int k = b0; k < b1 && k < NUM_BANDS; k++) v = fmaxf(v, s.spec[k]);
-        float hgt = v * H;
-        s.colPeak[x] = fmaxf(hgt, s.colPeak[x] - 6.0f * dt);
-        for (uint16_t y = 0; y < H; y++) {
-          if (y < hgt) XY(x, y) = blend3(z.col, H > 1 ? y * 255 / (H - 1) : 0);
-        }
-        int py = (int)s.colPeak[x];
-        if (s.colPeak[x] > 0.3f && py < H) XY(x, py) = CRGB::White;
-      }
-      break;
-    }
-
-    case 51: {  // VU painel: o painel enche com o volume
-      float lvl = clamp01(audioData.vol * sens);
-      s.env = follow(s.env, lvl, z.sx);
-      fill_solid(b, L, CRGB::Black);
-      for (uint16_t x = 0; x < W; x++) {
-        float w = 1.0f - 0.35f * fabsf(x - cx) / (cx > 0 ? cx : 1);   // meio sobe mais
-        float hgt = s.env * w * H;
-        for (uint16_t y = 0; y < H && y < hgt; y++) XY(x, y) = blend3(z.col, H > 1 ? y * 255 / (H - 1) : 0);
-      }
-      break;
-    }
-
-    case 52: {  // Ondas na batida 2D: anéis saem do centro
-      fadeToBlackBy(b, L, 60);
-      if (newBeat(s) && audioData.bass * sens > 0.15f) {
-        for (int k = 0; k < 6; k++) if (s.ripple[k] < 0) { s.ripple[k] = 0; break; }
-      }
-      float maxR = sqrtf(cx * cx + cy * cy) + 1;
-      float spd = 3 + z.sx / 20.0f;
-      for (int k = 0; k < 6; k++) {
-        if (s.ripple[k] < 0) continue;
-        s.ripple[k] += spd * dt;
-        if (s.ripple[k] > maxR) { s.ripple[k] = -1; continue; }
-        CRGB col = (k % 2) ? z.col[1] : z.col[0];
-        col.nscale8_video(255 - (uint8_t)(s.ripple[k] / maxR * 200));
-        for (uint16_t x = 0; x < W; x++)
-          for (uint16_t y = 0; y < H; y++) {
-            float d = sqrtf((x - cx) * (x - cx) + (y - cy) * (y - cy));
-            if (fabsf(d - s.ripple[k]) < 0.6f) XY(x, y) += col;
-          }
-      }
-      break;
-    }
-
-    case 53: {  // Pulso do centro: losango que cresce com o grave
-      float lvl = clamp01(audioData.bass * sens);
-      if (newBeat(s)) lvl = 1.0f;
-      s.env = follow(s.env, lvl, z.sx);
-      float maxD = cx + cy + 1, r = s.env * maxD;
-      for (uint16_t x = 0; x < W; x++)
-        for (uint16_t y = 0; y < H; y++) {
-          float d = fabsf(x - cx) + fabsf(y - cy);
-          XY(x, y) = d <= r ? blend(z.col[0], z.col[1], (uint8_t)(d / maxD * 255)) : CRGB::Black;
-        }
-      break;
-    }
-
-    case 54: {  // Fogo largo: uma chama por coluna
-      uint8_t cooling = 90 - z.ix / 4, sparking = 50 + z.sx / 2;
-      for (uint16_t x = 0; x < W; x++) {
-        uint8_t* heat = s.heat + x * H;
-        for (uint16_t y = 0; y < H; y++) heat[y] = qsub8(heat[y], random8(0, ((cooling * 10) / H) + 2));
-        for (int y = H - 1; y >= 2; y--) heat[y] = (heat[y - 1] + heat[y - 2] + heat[y - 2]) / 3;
-        if (random8() < sparking) { int y = random8(min<int>(2, H)); heat[y] = qadd8(heat[y], random8(160, 255)); }
-        for (uint16_t y = 0; y < H; y++) XY(x, y) = HeatColor(heat[y]);
-      }
-      break;
-    }
-
-    case 55: {  // Chuva digital: gotas caem por coluna
-      uint8_t every = 1 + (255 - z.sx) / 45;
-      if (s.frame % every == 0) {
-        for (uint16_t x = 0; x < W; x++) {
-          for (uint16_t y = 0; y + 1 < H; y++) XY(x, y) = XY(x, y + 1);
-          XY(x, H - 1) = (random8() < 10 + z.ix / 4) ? z.col[0] : scaled(XY(x, H - 1), 90);
-        }
-      }
-      break;
-    }
-
-    case 56: {  // Arco-íris diagonal
-      uint8_t off = (uint8_t)((now * (uint32_t)(z.sx + 1)) >> 11);
-      uint8_t k = 4 + z.ix / 8;
-      for (uint16_t x = 0; x < W; x++)
-        for (uint16_t y = 0; y < H; y++) XY(x, y) = CHSV((uint8_t)((x + y) * k + off), 255, 255);
-      break;
-    }
-
-    case 57: {  // Plasma
-      uint32_t t = (now * (uint32_t)(z.sx + 8)) >> 7;
-      uint8_t k = 8 + z.ix / 6;
-      for (uint16_t x = 0; x < W; x++)
-        for (uint16_t y = 0; y < H; y++) {
-          uint8_t v = sin8(x * k + t) / 3 + sin8(y * k + t / 2) / 3 + sin8((x + y) * k / 2 + t / 3) / 3;
-          XY(x, y) = ColorFromPalette(RainbowColors_p, v * 3, 255, LINEARBLEND);
-        }
-      break;
-    }
-
-    default:
-      fill_solid(b, L, CRGB::Black);
-  }
-}
-
 void renderZone(uint8_t zi, CRGB* dest, uint16_t count) {
   Zone& z = zones[zi];
   if (count == 0) return;
-
-  // efeitos de painel: desenha em grade (colunas x linhas) e converte pra ordem da fita
-  if (z.fx >= FIRST_PANEL_FX) {
-    uint16_t W = z.mw ? z.mw : count, H = count / W;
-    if (H == 0) { W = count; H = 1; }
-    uint16_t L = W * H;
-    if (!ensureBuf(zi, L)) return;
-    draw2D(zi, W, H);
-    CRGB* src = zs[zi].buf;
-    for (uint16_t i = 0; i < count; i++) {
-      CRGB c = CRGB::Black;
-      if (i < L) {
-        uint16_t x = i / H, y = i % H;
-        if (z.ms && (x & 1)) y = H - 1 - y;   // zigue-zague: colunas ímpares descem
-        c = src[x * H + y];
-      }
-      if (z.bri < 255) c.nscale8_video(z.bri);
-      dest[z.rev ? (count - 1 - i) : i] = c;
-    }
-    return;
-  }
-
   uint16_t half = count / 2;
   uint16_t L = z.mir ? (count - half) : count;
   if (!ensureBuf(zi, L)) return;

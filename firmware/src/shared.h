@@ -22,8 +22,6 @@ struct Zone {
   bool on;
   bool rev;
   bool mir;
-  uint8_t mw;   // painel: número de colunas (tiras). 0 = fita normal
-  bool ms;      // painel ligado em zigue-zague
 };
 
 struct HwConfig {
