@@ -9,6 +9,8 @@
 
 AudioData audioData;
 bool audioRunning = false;
+static TaskHandle_t audioHandle = NULL;
+static volatile bool audioPaused = false;
 
 static float vReal[SAMPLES];
 static float vImag[SAMPLES];
@@ -145,6 +147,21 @@ static void audioTask(void*) {
       audioData.lastBeatMs = now;
       audioData.beatCount++;
     }
+    // garante tempo livre pro núcleo 0 (Wi-Fi e watchdog)
+    vTaskDelay(1);
+  }
+}
+
+void audioPause(bool pause) {
+  if (!audioRunning || !audioHandle || pause == audioPaused) return;
+  audioPaused = pause;
+  if (pause) {
+    vTaskSuspend(audioHandle);
+    i2s_stop(I2S_NUM_0);
+    memset(&audioData, 0, sizeof(audioData));
+  } else {
+    i2s_start(I2S_NUM_0);
+    vTaskResume(audioHandle);
   }
 }
 
@@ -158,6 +175,6 @@ void audioBegin() {
   }
   audioRunning = startI2S();
   if (audioRunning) {
-    xTaskCreatePinnedToCore(audioTask, "audio", 8192, NULL, 1, NULL, 0);
+    xTaskCreatePinnedToCore(audioTask, "audio", 8192, NULL, 1, &audioHandle, 0);
   }
 }

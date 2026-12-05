@@ -23,6 +23,8 @@ static uint32_t dirtySince = 0;
 static uint32_t rebootAt = 0;
 static uint32_t lastFrame = 0;
 static bool updateOk = false;
+static bool otaActive = false;      // durante a atualização: sem efeitos e sem microfone (deixa a CPU pro Wi-Fi e pra flash)
+static uint32_t otaLastData = 0;
 
 static const char* fwVersion() {
   const char* v = FW_VERSION;
@@ -516,17 +518,30 @@ static void handleUpdateDone() {
   }
 }
 
+static void otaStop() {
+  otaActive = false;
+  audioPause(false);
+}
+
 static void handleUpdateUpload() {
   HTTPUpload& up = server.upload();
   if (up.status == UPLOAD_FILE_START) {
+    otaActive = true;
+    otaLastData = millis();
+    audioPause(true);
+    fill_solid(outBuf, hw.ledCount, CRGB::Black);
+    FastLED.show();
     updateOk = Update.begin(UPDATE_SIZE_UNKNOWN);
   } else if (up.status == UPLOAD_FILE_WRITE) {
+    otaLastData = millis();
     if (updateOk && Update.write(up.buf, up.currentSize) != up.currentSize) updateOk = false;
   } else if (up.status == UPLOAD_FILE_END) {
     if (updateOk) updateOk = Update.end(true);
+    if (!updateOk) otaStop();
   } else if (up.status == UPLOAD_FILE_ABORTED) {
     Update.abort();
     updateOk = false;
+    otaStop();
   }
 }
 
@@ -587,10 +602,13 @@ void setup() {
 void loop() {
   server.handleClient();
   uint32_t now = millis();
-  if (now - lastFrame >= 16) {
+  if (otaActive) {
+    // envio interrompido sem aviso: volta ao normal
+    if (!rebootAt && now - otaLastData > 20000) { Update.abort(); otaStop(); }
+  } else if (now - lastFrame >= 16) {
     lastFrame = now;
     renderFrame();
   }
-  if (stateDirty && now - dirtySince > 3000) saveState();
+  if (!otaActive && stateDirty && now - dirtySince > 3000) saveState();
   if (rebootAt && (int32_t)(now - rebootAt) >= 0) ESP.restart();
 }

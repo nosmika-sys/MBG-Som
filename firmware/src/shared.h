@@ -89,5 +89,6 @@ extern const EffectInfo EFFECTS[];
 extern const uint8_t EFFECT_COUNT;
 
 void audioBegin();
+void audioPause(bool pause);   // para o microfone durante a atualização (OTA)
 void renderZone(uint8_t zi, CRGB* dest, uint16_t count);
 void resetZoneState(uint8_t zi);
