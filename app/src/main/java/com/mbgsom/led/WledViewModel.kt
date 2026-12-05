@@ -456,18 +456,26 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             _state.update { it.copy(updating = true, updateProgress = 0f) }
+            val target = _state.value.bundledFw
             var ok = false
             var why = ""
             for (attempt in 1..3) {
+                var sent = 0f
                 try {
-                    ok = api.uploadFirmware(data) { p -> _state.update { it.copy(updateProgress = p) } }
+                    ok = api.uploadFirmware(data) { p -> sent = p; _state.update { it.copy(updateProgress = p) } }
                     if (!ok) why = "o controlador recusou o arquivo"
                 } catch (e: Exception) {
                     why = when (e) {
-                        is java.net.SocketTimeoutException -> "demorou demais"
+                        is java.net.SocketTimeoutException -> "o controlador não respondeu"
                         is java.net.ConnectException -> "não conectou"
                         else -> "a conexão caiu"
                     }
+                }
+                // Mesmo sem resposta, se o arquivo foi todo enviado o controlador pode já ter instalado.
+                // Confere a versão depois que ele reiniciar.
+                if (!ok && sent >= 0.99f && target.isNotBlank()) {
+                    _state.update { it.copy(message = "Arquivo enviado. Conferindo se o controlador reiniciou…") }
+                    ok = waitForVersion(target, 35_000L)
                 }
                 if (ok) break
                 if (attempt < 3) {
@@ -487,6 +495,16 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
                 fullRefresh()
             }
         }
+    }
+
+    private suspend fun waitForVersion(target: String, timeoutMs: Long): Boolean {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            delay(2500)
+            val fw = runCatching { Parse.info(api.info()).fw }.getOrNull()
+            if (fw == target) return true
+        }
+        return false
     }
 
     // ---------------- conexão ----------------

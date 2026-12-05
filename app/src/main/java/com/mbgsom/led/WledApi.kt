@@ -127,7 +127,7 @@ class WledApi(private val networkProvider: () -> Network?) {
                 "Content-Disposition: form-data; name=\"firmware\"; filename=\"firmware.bin\"\r\n" +
                 "Content-Type: application/octet-stream\r\n\r\n").toByteArray()
             val tail = "\r\n--$boundary--\r\n".toByteArray()
-            val c = open("/api/update", readTimeout = 60000)
+            val c = open("/api/update", readTimeout = 90000)
             try {
                 c.requestMethod = "POST"
                 c.doOutput = true
