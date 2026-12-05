@@ -10,6 +10,8 @@
 #define C_SIN "Sinalização"
 #define C_MUS "Música"
 #define C_PAN "Painel"
+#define C_MPN "Música • Painel"
+#define C_MBR "Música • Barra"
 
 // A ordem define o número do efeito: novos efeitos entram SEMPRE no fim
 // (as cenas salvas guardam o número).
@@ -66,35 +68,35 @@ const EffectInfo EFFECTS[] = {
   {"Espectro do centro",    true,  3, "Suavidade",  "Sensibilidade",     C_MUS},  // 48
   {"Medidor duplo",         true,  3, "Queda",      "Sensibilidade",     C_MUS},  // 49
   // ---- painel (matriz): use numa zona marcada como painel ----
-  {"Equalizador",           true,  3, "Queda",      "Sensibilidade",     C_MUS},  // 50
-  {"VU painel",             true,  3, "Queda",      "Sensibilidade",     C_MUS},  // 51
-  {"Ondas na batida 2D",    true,  2, "Velocidade", "Sensibilidade",     C_MUS},  // 52
-  {"Pulso do centro",       true,  2, "Queda",      "Sensibilidade",     C_MUS},  // 53
+  {"Equalizador",           true,  3, "Queda",      "Sensibilidade",     C_MPN},  // 50
+  {"VU painel",             true,  3, "Queda",      "Sensibilidade",     C_MPN},  // 51
+  {"Ondas na batida 2D",    true,  2, "Velocidade", "Sensibilidade",     C_MPN},  // 52
+  {"Pulso do centro",       true,  2, "Queda",      "Sensibilidade",     C_MPN},  // 53
   {"Fogo largo",            false, 0, "Faíscas",    "Altura da chama",   C_PAN},  // 54
   {"Chuva digital",         false, 1, "Velocidade", "Quantidade",        C_PAN},  // 55
   {"Arco-íris diagonal",    false, 0, "Velocidade", "Tamanho das cores", C_PAN},  // 56
   {"Plasma",                false, 0, "Velocidade", "Tamanho",           C_PAN},  // 57
-  {"Barras do meio",        true,  3, "Queda",      "Sensibilidade",     C_MUS},  // 58
-  {"Cascata do som",        true,  0, "Velocidade", "Sensibilidade",     C_MUS},  // 59
-  {"Colunas na batida",     true,  2, "Apagar",     "Sensibilidade",     C_MUS},  // 60
-  {"Fogo no som",           true,  0, "Altura",     "Sensibilidade",     C_MUS},  // 61
-  {"Equalizador arco-íris", true,  0, "Queda",      "Sensibilidade",     C_MUS},  // 62
-  {"Pontos dançando",       true,  2, "Rastro",     "Sensibilidade",     C_MUS},  // 63
-  {"Flash na batida",       true,  2, "Queda",      "Sensibilidade",     C_MUS},  // 64
-  {"Onda do som",           true,  2, "Velocidade", "Sensibilidade",     C_MUS},  // 65
-  {"Quadrados do centro",   true,  3, "Queda",      "Sensibilidade",     C_MUS},  // 66
-  {"Chuva no som",          true,  0, "Velocidade", "Sensibilidade",     C_MUS},  // 67
+  {"Barras do meio",        true,  3, "Queda",      "Sensibilidade",     C_MPN},  // 58
+  {"Cascata do som",        true,  0, "Velocidade", "Sensibilidade",     C_MPN},  // 59
+  {"Colunas na batida",     true,  2, "Apagar",     "Sensibilidade",     C_MPN},  // 60
+  {"Fogo no som",           true,  0, "Altura",     "Sensibilidade",     C_MPN},  // 61
+  {"Equalizador arco-íris", true,  0, "Queda",      "Sensibilidade",     C_MPN},  // 62
+  {"Pontos dançando",       true,  2, "Rastro",     "Sensibilidade",     C_MPN},  // 63
+  {"Flash na batida",       true,  2, "Queda",      "Sensibilidade",     C_MPN},  // 64
+  {"Onda do som",           true,  2, "Velocidade", "Sensibilidade",     C_MPN},  // 65
+  {"Quadrados do centro",   true,  3, "Queda",      "Sensibilidade",     C_MPN},  // 66
+  {"Chuva no som",          true,  0, "Velocidade", "Sensibilidade",     C_MPN},  // 67
   // ---- VU para barras ----
-  {"VU clássico",           true,  0, "Queda",      "Sensibilidade",     C_MUS},  // 68
-  {"VU com pico que cai",   true,  3, "Queda",      "Sensibilidade",     C_MUS},  // 69
-  {"VU em blocos",          true,  3, "Queda",      "Sensibilidade",     C_MUS},  // 70
-  {"VU grave x agudo",      true,  2, "Queda",      "Sensibilidade",     C_MUS},  // 71
-  {"VU arco-íris",          true,  0, "Queda",      "Sensibilidade",     C_MUS},  // 72
-  {"VU fogo",               true,  0, "Queda",      "Sensibilidade",     C_MUS},  // 73
-  {"VU pulsante",           true,  2, "Queda",      "Sensibilidade",     C_MUS},  // 74
-  {"VU bolinha quicando",   true,  2, "Queda",      "Sensibilidade",     C_MUS},  // 75
-  {"VU suave",              true,  2, "Queda",      "Sensibilidade",     C_MUS},  // 76
-  {"VU cometa",             true,  2, "Rastro",     "Sensibilidade",     C_MUS},  // 77
+  {"VU clássico",           true,  0, "Queda",      "Sensibilidade",     C_MBR},  // 68
+  {"VU com pico que cai",   true,  3, "Queda",      "Sensibilidade",     C_MBR},  // 69
+  {"VU em blocos",          true,  3, "Queda",      "Sensibilidade",     C_MBR},  // 70
+  {"VU grave x agudo",      true,  2, "Queda",      "Sensibilidade",     C_MBR},  // 71
+  {"VU arco-íris",          true,  0, "Queda",      "Sensibilidade",     C_MBR},  // 72
+  {"VU fogo",               true,  0, "Queda",      "Sensibilidade",     C_MBR},  // 73
+  {"VU pulsante",           true,  2, "Queda",      "Sensibilidade",     C_MBR},  // 74
+  {"VU bolinha quicando",   true,  2, "Queda",      "Sensibilidade",     C_MBR},  // 75
+  {"VU suave",              true,  2, "Queda",      "Sensibilidade",     C_MBR},  // 76
+  {"VU cometa",             true,  2, "Rastro",     "Sensibilidade",     C_MBR},  // 77
 };
 static const uint8_t FIRST_PANEL_FX = 50;
 static const uint8_t LAST_PANEL_FX = 67;   // 50..67 são efeitos de grade; do 68 em diante voltam a ser de fita
