@@ -28,6 +28,7 @@ data class EffectMeta(
     val colors: Int,
     val sxLabel: String,
     val ixLabel: String,
+    val category: String,
 )
 
 data class DeviceInfo(
@@ -165,6 +166,7 @@ object Parse {
             colors = o.optInt("colors", 1),
             sxLabel = o.optString("sx", "Velocidade"),
             ixLabel = o.optString("ix", "Intensidade"),
+            category = o.optString("cat", "").ifBlank { if (o.optBoolean("audio", false)) "Música" else "Outros" },
         )
     }
 

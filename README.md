@@ -3,6 +3,7 @@
 App Android para controlar o controlador **Gledopto GL-C-016WL-D (WLED)** no som do carro.
 
 ## O que faz
+- **Efeitos**: 50 efeitos separados por categoria (Básicos, Cores, Movimento, Natureza, Sinalização e Música ♪), com busca.
 - **Zonas**: divide a fita em trechos (porta-malas, painel, assoalho…), cada um com nome, tamanho, efeito, cores, paleta, velocidade, intensidade, brilho, inverter e espelhar.
 - **Cenas**: salva tudo como estiver aceso e aplica com um toque (fica salvo no controlador).
 - **Som**: liga o microfone da placa e ajusta sensibilidade, corte de ruído e ajuste automático. Efeitos de música aparecem com ♪.

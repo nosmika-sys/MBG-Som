@@ -387,6 +387,7 @@ static void handleEffects() {
     o["colors"] = EFFECTS[i].colors;
     o["sx"] = EFFECTS[i].speedLabel;
     o["ix"] = EFFECTS[i].intensityLabel;
+    o["cat"] = EFFECTS[i].cat;
   }
   sendJson(doc);
 }

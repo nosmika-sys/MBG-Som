@@ -1,5 +1,16 @@
 package com.mbgsom.led.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import com.mbgsom.led.EffectMeta
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -147,13 +158,9 @@ fun ZoneEditor(z: Zone, s: UiState, vm: WledViewModel, onBack: () -> Unit) {
     }
 
     if (showFx) {
-        val items = s.effects.map { it.id to it.name }
-        PickerDialog(
-            title = "Escolher efeito",
-            items = items,
+        EffectPickerDialog(
+            effects = s.effects,
             current = z.fx,
-            marked = s.audioFx,
-            markLabel = "Só efeitos de música ♪",
             onPick = { vm.zoneFx(z.id, it) },
             onDismiss = { showFx = false },
         )
@@ -180,4 +187,80 @@ fun ZoneEditor(z: Zone, s: UiState, vm: WledViewModel, onBack: () -> Unit) {
             onDismiss = { confirmDelete = false },
         )
     }
+}
+
+// Escolha de efeito separada por categoria (abas) + busca
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EffectPickerDialog(
+    effects: List<EffectMeta>,
+    current: Int,
+    onPick: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val categories = remember(effects) { listOf("Todos") + effects.map { it.category }.distinct() }
+    val startCat = effects.find { it.id == current }?.category ?: "Todos"
+    var cat by remember { mutableStateOf(startCat) }
+    var query by remember { mutableStateOf("") }
+    val filtered = effects.filter {
+        (query.isBlank() || it.name.contains(query, ignoreCase = true)) &&
+            (query.isNotBlank() || cat == "Todos" || it.category == cat)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Fechar") } },
+        title = { Text("Escolher efeito") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Buscar em todos") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(vertical = 6.dp),
+                ) {
+                    categories.forEach { c ->
+                        val n = if (c == "Todos") effects.size else effects.count { it.category == c }
+                        FilterChip(
+                            selected = cat == c && query.isBlank(),
+                            onClick = { cat = c; query = "" },
+                            label = { Text("$c ($n)") },
+                        )
+                    }
+                }
+                LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                    items(filtered, key = { it.id }) { e ->
+                        val selected = e.id == current
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onPick(e.id)
+                                    onDismiss()
+                                }
+                                .padding(vertical = 12.dp, horizontal = 8.dp),
+                        ) {
+                            Text(
+                                text = if (e.audio) "${e.name}  ♪" else e.name,
+                                color = if (selected) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (cat == "Todos" || query.isNotBlank()) {
+                                Text(e.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    )
 }

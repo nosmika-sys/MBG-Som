@@ -69,6 +69,7 @@ struct EffectInfo {
   uint8_t colors;           // quantas cores o efeito usa
   const char* speedLabel;
   const char* intensityLabel;
+  const char* cat;          // categoria mostrada no app
 };
 
 extern HwConfig hw;

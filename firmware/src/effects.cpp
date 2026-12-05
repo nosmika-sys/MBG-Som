@@ -2,34 +2,68 @@
 // é copiada pra fita aplicando espelhar / inverter / brilho da zona.
 #include "shared.h"
 
+// Categorias (aparecem como abas no app)
+#define C_BAS "Básicos"
+#define C_COR "Cores"
+#define C_MOV "Movimento"
+#define C_NAT "Natureza"
+#define C_SIN "Sinalização"
+#define C_MUS "Música"
+
+// A ordem define o número do efeito: novos efeitos entram SEMPRE no fim
+// (as cenas salvas guardam o número).
 const EffectInfo EFFECTS[] = {
-  // --- normais ---
-  {"Cor sólida",            false, 1, "—",          "—"},
-  {"Respirar",              false, 1, "Velocidade", "Brilho mínimo"},
-  {"Arco-íris",             false, 0, "Velocidade", "Tamanho das cores"},
-  {"Degradê das cores",     false, 3, "Velocidade", "—"},
-  {"Cometa",                false, 1, "Velocidade", "Tamanho do rastro"},
-  {"Vai e volta",           false, 1, "Velocidade", "Tamanho do rastro"},
-  {"Cintilar",              false, 2, "Velocidade", "Quantidade"},
-  {"Fogo",                  false, 0, "Faíscas",    "Altura da chama"},
-  {"Polícia",               false, 0, "Velocidade", "—"},
-  {"Estrobo",               false, 2, "Velocidade", "—"},
-  {"Corrida",               false, 2, "Velocidade", "—"},
-  {"Ondas de cor",          false, 2, "Velocidade", "Tamanho das ondas"},
-  {"Confete",               false, 0, "Velocidade", "Quantidade"},
-  // --- música (microfone) ---
-  {"VU do centro",          true,  3, "Queda",      "Sensibilidade"},
-  {"VU barra",              true,  3, "Queda",      "Sensibilidade"},
-  {"Pulso no grave",        true,  2, "Queda",      "Sensibilidade"},
-  {"Espectro",              true,  3, "Suavidade",  "Sensibilidade"},
-  {"Ondas na batida",       true,  2, "Velocidade", "Sensibilidade"},
-  {"Estrobo na batida",     true,  2, "Duração",    "Sensibilidade"},
-  {"Faíscas no som",        true,  3, "Queda",      "Sensibilidade"},
-  {"Cor da música",         true,  0, "Queda",      "Sensibilidade"},
-  {"Cachoeira",             true,  0, "Velocidade", "Sensibilidade"},
-  {"Fogo musical",          true,  0, "Altura",     "Sensibilidade"},
-  {"Graves e agudos",       true,  2, "Queda",      "Sensibilidade"},
-  {"Cometa na batida",      true,  2, "Velocidade", "Rastro"},
+  {"Cor sólida",            false, 1, "—",          "—",                 C_BAS},  // 0
+  {"Respirar",              false, 1, "Velocidade", "Brilho mínimo",     C_BAS},  // 1
+  {"Arco-íris",             false, 0, "Velocidade", "Tamanho das cores", C_COR},  // 2
+  {"Degradê das cores",     false, 3, "Velocidade", "—",                 C_COR},  // 3
+  {"Cometa",                false, 1, "Velocidade", "Tamanho do rastro", C_MOV},  // 4
+  {"Vai e volta",           false, 1, "Velocidade", "Tamanho do rastro", C_MOV},  // 5
+  {"Cintilar",              false, 2, "Velocidade", "Quantidade",        C_NAT},  // 6
+  {"Fogo",                  false, 0, "Faíscas",    "Altura da chama",   C_NAT},  // 7
+  {"Polícia",               false, 0, "Velocidade", "—",                 C_SIN},  // 8
+  {"Estrobo",               false, 2, "Velocidade", "—",                 C_BAS},  // 9
+  {"Corrida",               false, 2, "Velocidade", "—",                 C_MOV},  // 10
+  {"Ondas de cor",          false, 2, "Velocidade", "Tamanho das ondas", C_COR},  // 11
+  {"Confete",               false, 0, "Velocidade", "Quantidade",        C_COR},  // 12
+  {"VU do centro",          true,  3, "Queda",      "Sensibilidade",     C_MUS},  // 13
+  {"VU barra",              true,  3, "Queda",      "Sensibilidade",     C_MUS},  // 14
+  {"Pulso no grave",        true,  2, "Queda",      "Sensibilidade",     C_MUS},  // 15
+  {"Espectro",              true,  3, "Suavidade",  "Sensibilidade",     C_MUS},  // 16
+  {"Ondas na batida",       true,  2, "Velocidade", "Sensibilidade",     C_MUS},  // 17
+  {"Estrobo na batida",     true,  2, "Duração",    "Sensibilidade",     C_MUS},  // 18
+  {"Faíscas no som",        true,  3, "Queda",      "Sensibilidade",     C_MUS},  // 19
+  {"Cor da música",         true,  0, "Queda",      "Sensibilidade",     C_MUS},  // 20
+  {"Cachoeira",             true,  0, "Velocidade", "Sensibilidade",     C_MUS},  // 21
+  {"Fogo musical",          true,  0, "Altura",     "Sensibilidade",     C_MUS},  // 22
+  {"Graves e agudos",       true,  2, "Queda",      "Sensibilidade",     C_MUS},  // 23
+  {"Cometa na batida",      true,  2, "Velocidade", "Rastro",            C_MUS},  // 24
+  // ---- novos ----
+  {"Scanner (KITT)",        false, 1, "Velocidade", "Tamanho do rastro", C_MOV},  // 25
+  {"Meteoro",               false, 1, "Velocidade", "Tamanho",           C_MOV},  // 26
+  {"Teatro",                false, 2, "Velocidade", "Espaçamento",       C_MOV},  // 27
+  {"Bolinhas quicando",     false, 3, "Velocidade", "Quantidade",        C_MOV},  // 28
+  {"Malabares",             false, 0, "Velocidade", "Quantidade",        C_MOV},  // 29
+  {"Seta sequencial",       false, 1, "Velocidade", "Pausa",             C_SIN},  // 30
+  {"Sirene ambulância",     false, 0, "Velocidade", "—",                 C_SIN},  // 31
+  {"Pisca alerta",          false, 1, "Velocidade", "—",                 C_SIN},  // 32
+  {"Batimento",             false, 1, "Ritmo",      "—",                 C_BAS},  // 33
+  {"Duas cores girando",    false, 2, "Velocidade", "Tamanho",           C_COR},  // 34
+  {"Festa",                 false, 0, "Velocidade", "Tamanho das cores", C_COR},  // 35
+  {"Aurora",                false, 0, "Velocidade", "Tamanho",           C_NAT},  // 36
+  {"Oceano",                false, 0, "Velocidade", "Tamanho",           C_NAT},  // 37
+  {"Lava",                  false, 0, "Velocidade", "Tamanho",           C_NAT},  // 38
+  {"Estrelas",              false, 1, "Velocidade", "Quantidade",        C_NAT},  // 39
+  {"Relâmpago",             false, 1, "Frequência", "Tamanho",           C_NAT},  // 40
+  {"Chuva",                 false, 1, "Velocidade", "Quantidade",        C_NAT},  // 41
+  {"Ondas do centro",       false, 2, "Velocidade", "Tamanho das ondas", C_MOV},  // 42
+  {"Batida do centro",      true,  2, "Queda",      "Sensibilidade",     C_MUS},  // 43
+  {"Arco-íris no ritmo",    true,  0, "Velocidade", "Sensibilidade",     C_MUS},  // 44
+  {"Respirar no som",       true,  2, "Queda",      "Sensibilidade",     C_MUS},  // 45
+  {"Relâmpago na batida",   true,  1, "Duração",    "Sensibilidade",     C_MUS},  // 46
+  {"Pontos do espectro",    true,  0, "Queda",      "Sensibilidade",     C_MUS},  // 47
+  {"Espectro do centro",    true,  3, "Suavidade",  "Sensibilidade",     C_MUS},  // 48
+  {"Medidor duplo",         true,  3, "Queda",      "Sensibilidade",     C_MUS},  // 49
 };
 const uint8_t EFFECT_COUNT = sizeof(EFFECTS) / sizeof(EFFECTS[0]);
 
@@ -49,7 +83,14 @@ struct ZoneState {
   float comet[4];
   uint32_t frame;
   uint32_t t0;
+  float ballH[4];
+  float ballV[4];
+  uint32_t ballT[4];
 };
+
+DEFINE_GRADIENT_PALETTE(aurora_gp){
+  0, 0, 0, 0,  50, 0, 30, 10,  100, 0, 180, 70,  150, 10, 120, 190,  200, 110, 0, 170,  255, 0, 0, 0};
+static const CRGBPalette16 auroraPal = aurora_gp;
 
 static ZoneState zs[MAX_ZONES];
 
@@ -67,6 +108,7 @@ void resetZoneState(uint8_t zi) {
   s.beatSeen = audioData.beatCount;
   s.frame = 0;
   s.t0 = 0;
+  for (int i = 0; i < 4; i++) { s.ballH[i] = 0; s.ballV[i] = 0; s.ballT[i] = 0; }
 }
 
 static bool ensureBuf(uint8_t zi, uint16_t L) {
@@ -362,6 +404,252 @@ static void draw(uint8_t zi, uint16_t L) {
         s.comet[k] += spd * dt;
         if (s.comet[k] >= L) { s.comet[k] = -1; continue; }
         b[(uint16_t)s.comet[k]] = (k % 2 == 0) ? z.col[0] : z.col[1];
+      }
+      break;
+    }
+
+    // ---------------- novos normais ----------------
+
+    case 25: {  // Scanner (KITT)
+      fadeToBlackBy(b, L, map(z.ix, 0, 255, 160, 18));
+      float spd = 10 + z.sx * 0.8f;
+      s.pos += s.dir * spd * dt;
+      if (s.pos >= L - 1) { s.pos = L - 1; s.dir = -1; }
+      if (s.pos <= 0) { s.pos = 0; s.dir = 1; }
+      int p = (int)s.pos;
+      for (int k = -1; k <= 1; k++) if (p + k >= 0 && p + k < L) b[p + k] = k ? scaled(z.col[0], 140) : z.col[0];
+      break;
+    }
+
+    case 26: {  // Meteoro
+      for (uint16_t i = 0; i < L; i++) if (random8() > 80) b[i].fadeToBlackBy(40 + (255 - z.sx) / 8);
+      float spd = 8 + z.sx * 0.7f;
+      s.pos += spd * dt;
+      if (s.pos >= L + 10) s.pos = 0;
+      uint8_t sz = 1 + z.ix / 40;
+      for (uint8_t k = 0; k < sz; k++) { int p = (int)s.pos - k; if (p >= 0 && p < L) b[p] = z.col[0]; }
+      break;
+    }
+
+    case 27: {  // Teatro
+      uint32_t off = now / (20 + (255 - z.sx));
+      uint8_t sp = 3 + z.ix / 50;
+      for (uint16_t i = 0; i < L; i++) b[i] = ((i + off) % sp == 0) ? z.col[0] : z.col[1];
+      break;
+    }
+
+    case 28: {  // Bolinhas quicando
+      const float G = -9.81f;
+      uint8_t n = 1 + z.ix / 64;
+      float tscale = 0.4f + z.sx / 255.0f * 1.6f;
+      fill_solid(b, L, CRGB::Black);
+      for (uint8_t k = 0; k < n; k++) {
+        if (s.ballV[k] == 0) { s.ballV[k] = sqrtf(-2 * G) * (1.0f - k * 0.07f); s.ballT[k] = now; }
+        float tc = (now - s.ballT[k]) / 1000.0f * tscale;
+        float h = 0.5f * G * tc * tc + s.ballV[k] * tc;
+        if (h < 0) {
+          h = 0; s.ballT[k] = now;
+          s.ballV[k] *= 0.90f - k * 0.02f;
+          if (s.ballV[k] < 0.6f) s.ballV[k] = sqrtf(-2 * G) * (1.0f - k * 0.07f);
+        }
+        int p = (int)(clamp01(h) * (L - 1));
+        b[p] = z.col[k % 3];
+      }
+      break;
+    }
+
+    case 29: {  // Malabares
+      fadeToBlackBy(b, L, 20);
+      uint8_t n = 2 + z.ix / 40, hue = 0;
+      for (uint8_t k = 0; k < n; k++) {
+        b[beatsin16(k + 3 + z.sx / 24, 0, L - 1)] |= CHSV(hue, 220, 255);
+        hue += 256 / n;
+      }
+      break;
+    }
+
+    case 30: {  // Seta sequencial
+      uint32_t fillMs = 150 + (255 - z.sx) * 3, holdMs = 200, offMs = 120 + z.ix * 3;
+      uint32_t t = now % (fillMs + holdMs + offMs);
+      fill_solid(b, L, CRGB::Black);
+      if (t < fillMs) { uint16_t n = (uint32_t)L * t / fillMs; for (uint16_t i = 0; i < n; i++) b[i] = z.col[0]; }
+      else if (t < fillMs + holdMs) fill_solid(b, L, z.col[0]);
+      break;
+    }
+
+    case 31: {  // Sirene ambulância
+      uint32_t per = 50 + (255 - z.sx) * 2;
+      uint8_t ph = (now / per) % 4;
+      bool side = (now / (per * 4)) % 2;
+      fill_solid(b, L, CRGB::Black);
+      uint16_t half = L / 2;
+      if (ph == 0 || ph == 2) {
+        if (side) fill_solid(b, half, CRGB::Red);
+        else fill_solid(b + half, L - half, CRGB::White);
+      }
+      break;
+    }
+
+    case 32: {  // Pisca alerta
+      uint32_t per = 300 + (255 - z.sx) * 3;
+      fill_solid(b, L, (now % (per * 2)) < per ? z.col[0] : CRGB::Black);
+      break;
+    }
+
+    case 33: {  // Batimento
+      uint32_t per = 60000UL / (40 + z.sx / 2);
+      uint32_t t = now % per;
+      float v = 0;
+      if (t < 140) v = 1.0f - fabsf((float)t - 70) / 70.0f;
+      else if (t >= 220 && t < 360) v = 0.75f * (1.0f - fabsf((float)t - 290) / 70.0f);
+      fill_solid(b, L, scaled(z.col[0], (uint8_t)(v * 255)));
+      break;
+    }
+
+    case 34: {  // Duas cores girando
+      uint32_t off = (now * (uint32_t)(z.sx + 1)) >> 9;
+      uint16_t w = 4 + z.ix / 6;
+      for (uint16_t i = 0; i < L; i++) b[i] = blend(z.col[0], z.col[1], sin8((uint8_t)((i * 128) / w + off)));
+      break;
+    }
+
+    case 35: {  // Festa
+      uint8_t off = (uint8_t)((now * (uint32_t)(z.sx + 1)) >> 10);
+      for (uint16_t i = 0; i < L; i++) b[i] = ColorFromPalette(PartyColors_p, (uint8_t)(i * (1 + z.ix / 24) + off), 255, LINEARBLEND);
+      break;
+    }
+
+    case 36:    // Aurora
+    case 37:    // Oceano
+    case 38: {  // Lava
+      CRGBPalette16 pal = z.fx == 36 ? auroraPal : (z.fx == 37 ? CRGBPalette16(OceanColors_p) : CRGBPalette16(LavaColors_p));
+      uint16_t scale = 8 + z.ix / 3;
+      uint32_t t = (now * (uint32_t)(z.sx + 8)) >> 6;
+      for (uint16_t i = 0; i < L; i++) {
+        uint8_t n = inoise8(i * scale, t);
+        uint8_t v = z.fx == 36 ? qadd8(inoise8(i * scale / 2 + 5000, t / 2), 40) : 255;
+        b[i] = ColorFromPalette(pal, n, v, LINEARBLEND);
+      }
+      break;
+    }
+
+    case 39: {  // Estrelas (acendem e apagam devagar)
+      uint8_t inc = 1 + z.sx / 32;
+      for (uint16_t i = 0; i < L; i++) {
+        uint8_t &h = s.heat[i];
+        if (h == 0) { if (random16(4000) < 4 + z.ix / 4) h = 1; }
+        else h = (h + inc > 255) ? 0 : h + inc;
+        uint8_t v = h < 128 ? h * 2 : (255 - h) * 2;
+        b[i] = scaled(z.col[0], v);
+      }
+      break;
+    }
+
+    case 40: {  // Relâmpago
+      fadeToBlackBy(b, L, 90);
+      if (now >= s.t0) {
+        if (s.dir <= 0) {   // nova sequência de clarões
+          s.dir = 2 + random8(3);
+          uint16_t len = max<uint16_t>(1, L / 8 + (uint32_t)L * z.ix / 300);
+          s.comet[0] = random16(L); s.comet[1] = len;
+        }
+        uint16_t a = (uint16_t)s.comet[0], len = (uint16_t)s.comet[1];
+        for (uint16_t k = 0; k < len; k++) b[(a + k) % L] = scaled(z.col[0], random8(150, 255));
+        s.dir--;
+        s.t0 = now + (s.dir > 0 ? 40 + random8(90) : 400 + random16(200 + (255 - z.sx) * 30));
+      }
+      break;
+    }
+
+    case 41: {  // Chuva
+      uint8_t every = 1 + (255 - z.sx) / 45;
+      if (s.frame % every == 0) {
+        for (uint16_t i = 0; i + 1 < L; i++) b[i] = b[i + 1];
+        b[L - 1] = (random8() < 10 + z.ix / 3) ? z.col[0] : scaled(b[L - 1], 60);
+      }
+      break;
+    }
+
+    case 42: {  // Ondas do centro
+      float c = L / 2.0f;
+      for (uint16_t i = 0; i < L; i++) {
+        float d = fabsf(i + 0.5f - c);
+        uint8_t v = sin8((uint8_t)(d * (4 + z.ix / 12)) - (uint8_t)((now * (uint32_t)(z.sx + 1)) >> 6));
+        b[i] = scaled(blend(z.col[0], z.col[1], (uint8_t)(d / c * 255)), v);
+      }
+      break;
+    }
+
+    // ---------------- novos de música ----------------
+
+    case 43: {  // Batida do centro
+      float lvl = clamp01(audioData.bass * sens);
+      if (newBeat(s)) lvl = 1.0f;
+      s.env = follow(s.env, lvl, z.sx);
+      fill_solid(b, L, CRGB::Black);
+      float c = L / 2.0f, w = s.env * c;
+      for (uint16_t i = 0; i < L; i++) {
+        float d = fabsf(i + 0.5f - c);
+        if (d <= w) b[i] = blend(z.col[0], z.col[1], (uint8_t)(d / c * 255));
+      }
+      break;
+    }
+
+    case 44: {  // Arco-íris no ritmo
+      float lvl = clamp01(audioData.vol * sens);
+      s.env = follow(s.env, lvl, 200);
+      s.pos += (5 + s.env * (30 + z.sx)) * dt;
+      fill_rainbow(b, L, (uint8_t)s.pos, 3);
+      nscale8_video(b, L, 30 + (uint8_t)(s.env * 225));
+      break;
+    }
+
+    case 45: {  // Respirar no som
+      float lvl = clamp01(audioData.vol * sens);
+      s.env = follow(s.env, lvl, z.sx);
+      fill_solid(b, L, scaled(blend(z.col[0], z.col[1], (uint8_t)(s.env * 255)), (uint8_t)(s.env * 255)));
+      break;
+    }
+
+    case 46: {  // Relâmpago na batida
+      fadeToBlackBy(b, L, 30 + (255 - z.sx) / 4);
+      if (newBeat(s) && audioData.bass * sens > 0.12f) {
+        uint16_t len = max<uint16_t>(1, L / 6 + random16(L / 4 + 1)), a = random16(L);
+        for (uint16_t k = 0; k < len; k++) b[(a + k) % L] = z.col[0];
+      }
+      break;
+    }
+
+    case 47: {  // Pontos do espectro
+      fadeToBlackBy(b, L, 20 + (255 - z.sx) / 8);
+      float lvl = clamp01(audioData.vol * sens);
+      uint16_t n = (uint16_t)(lvl * lvl * L / 8);
+      for (uint16_t k = 0; k < n; k++) b[random16(L)] = CHSV(audioData.domBand * 15 + random8(30), 255, 255);
+      break;
+    }
+
+    case 48: {  // Espectro do centro (grave no meio, agudo nas pontas)
+      float smooth = 0.3f + (z.sx / 255.0f) * 0.65f;
+      for (int k = 0; k < NUM_BANDS; k++) {
+        float v = clamp01(audioData.bands[k] * sens);
+        s.spec[k] = v > s.spec[k] ? v : s.spec[k] * smooth;
+      }
+      float c = L / 2.0f;
+      for (uint16_t i = 0; i < L; i++) {
+        uint8_t band = (uint8_t)min<int>(NUM_BANDS - 1, (int)(fabsf(i + 0.5f - c) / c * NUM_BANDS));
+        b[i] = scaled(blend3(z.col, band * 255 / (NUM_BANDS - 1)), (uint8_t)(s.spec[band] * 255));
+      }
+      break;
+    }
+
+    case 49: {  // Medidor duplo (sobe das pontas pro meio)
+      float lvl = clamp01(audioData.vol * sens);
+      s.env = follow(s.env, lvl, z.sx);
+      fill_solid(b, L, CRGB::Black);
+      uint16_t half = L / 2, n = (uint16_t)(s.env * half);
+      for (uint16_t i = 0; i < n; i++) {
+        CRGB c = blend3(z.col, i * 255 / max<uint16_t>(1, half));
+        b[i] = c; b[L - 1 - i] = c;
       }
       break;
     }
