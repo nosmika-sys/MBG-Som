@@ -46,8 +46,8 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
         binder.start()
         viewModelScope.launch {
             while (isActive) {
-                AppUpdater.latestVersion(getApplication())?.let { v -> _state.update { it.copy(appLatest = v) } }
-                delay(if (_state.value.appLatest.isBlank()) 60_000L else 15 * 60_000L)
+                checkAppUpdateNow()
+                delay(if (_state.value.appLatest.isBlank()) 30_000L else 5 * 60_000L)
             }
         }
         viewModelScope.launch {
@@ -383,6 +383,38 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------------- atualização do app ----------------
+
+    private var lastAppCheck = 0L
+
+    private suspend fun checkAppUpdateNow(): String? {
+        lastAppCheck = System.currentTimeMillis()
+        val v = AppUpdater.latestVersion(getApplication())
+        if (v != null) _state.update { it.copy(appLatest = v) }
+        return v
+    }
+
+    /** Chamado quando o app volta pra frente da tela. */
+    fun checkAppUpdate() {
+        if (System.currentTimeMillis() - lastAppCheck < 10_000L) return
+        viewModelScope.launch { checkAppUpdateNow() }
+    }
+
+    /** Botão "Procurar atualização" na tela Config. */
+    fun checkAppUpdateManual() {
+        viewModelScope.launch {
+            val v = checkAppUpdateNow()
+            val s = _state.value
+            _state.update {
+                it.copy(
+                    message = when {
+                        v == null -> "Sem internet pra procurar. Use dados móveis ou o Wi-Fi de casa."
+                        s.appUpdateAvailable -> "App novo disponível: $v"
+                        else -> "O app já está na versão mais nova (${s.appVersion})"
+                    }
+                )
+            }
+        }
+    }
 
     fun updateApp() {
         val ctx = getApplication<Application>()

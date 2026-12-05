@@ -61,6 +61,10 @@ fun App(vm: WledViewModel = viewModel()) {
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     val snack = remember { SnackbarHostState() }
 
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        vm.checkAppUpdate()
+    }
+
     LaunchedEffect(s.message) {
         val m = s.message
         if (m != null) {

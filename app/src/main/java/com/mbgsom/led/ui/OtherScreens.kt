@@ -256,6 +256,24 @@ fun SettingsScreen(s: UiState, vm: WledViewModel) {
             }
         }
 
+        Section("App") {
+            Text("Versão do app: ${s.appVersion}")
+            if (s.appUpdateAvailable) Text("Versão nova: ${s.appLatest}", style = MaterialTheme.typography.bodySmall)
+            Button(
+                onClick = { if (s.appUpdateAvailable) vm.updateApp() else vm.checkAppUpdateManual() },
+                enabled = !s.appDownloading,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    when {
+                        s.appDownloading -> "Baixando… ${(s.appProgress * 100).toInt()}%"
+                        s.appUpdateAvailable -> "Atualizar app para ${s.appLatest}"
+                        else -> "Procurar atualização do app"
+                    }
+                )
+            }
+        }
+
         Section("Conexão") {
             OutlinedTextField(
                 value = host,
