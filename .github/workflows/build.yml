@@ -64,7 +64,9 @@ jobs:
         run: gradle :app:assembleRelease --no-daemon --stacktrace
 
       - name: Renomear APK
-        run: cp app/build/outputs/apk/release/app-release.apk MBG-Som-LED.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk MBG-Som-LED.apk
+          echo -n "$FW_VERSION" > version.txt
 
       # ---------- publicar ----------
       - name: Publicar na release "latest"
@@ -77,6 +79,7 @@ jobs:
             MBG-Som-LED.apk
             mbg-som-led-firmware.bin
             mbg-som-led-completo.bin
+            version.txt
           make_latest: true
 
       - name: Montar página de instalação

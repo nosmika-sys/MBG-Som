@@ -93,7 +93,16 @@ data class UiState(
     val updating: Boolean = false,
     val updateProgress: Float = 0f,
     val bundledFw: String = "",
+    val appVersion: String = "",
+    val appLatest: String = "",
+    val appDownloading: Boolean = false,
+    val appProgress: Float = 0f,
 ) {
+    val appUpdateAvailable: Boolean
+        get() = appLatest.isNotBlank() && AppUpdater.build(appLatest) > AppUpdater.build(appVersion)
+    val fwUpdateAvailable: Boolean
+        get() = connected && !updating && bundledFw.isNotBlank() && info != null &&
+            info.fw != bundledFw && AppUpdater.build(bundledFw) >= AppUpdater.build(info.fw)
     val audioFx: Set<Int> get() = effects.filter { it.audio }.map { it.id }.toSet()
     fun effect(id: Int): EffectMeta? = effects.find { it.id == id }
 }

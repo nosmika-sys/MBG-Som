@@ -138,6 +138,7 @@ private fun TopBar(s: UiState, vm: WledViewModel) {
                 }
                 Switch(checked = s.on, enabled = s.connected, onCheckedChange = { vm.setPower(it) })
             }
+            UpdateBanner(s, vm)
             if (s.updating) {
                 Text("Atualizando o controlador… ${(s.updateProgress * 100).toInt()}%")
                 androidx.compose.material3.LinearProgressIndicator(
@@ -183,6 +184,26 @@ private fun ConnectionPanel(s: UiState, vm: WledViewModel) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(if (s.scanning) "Procurando…" else "Procurar na rede")
+        }
+    }
+}
+
+@Composable
+private fun UpdateBanner(s: UiState, vm: WledViewModel) {
+    val (text, button, action) = when {
+        s.appDownloading -> Triple("Baixando app novo… ${(s.appProgress * 100).toInt()}%", null, null)
+        s.appUpdateAvailable -> Triple("App novo disponível (${s.appLatest})", "Atualizar", { vm.updateApp() })
+        s.fwUpdateAvailable -> Triple("Controlador desatualizado (${s.info?.fw} → ${s.bundledFw})", "Atualizar", { vm.updateFirmware() })
+        else -> return
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            if (button != null && action != null) Button(onClick = action) { Text(button) }
         }
     }
 }

@@ -29,6 +29,7 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
             bundledFw = runCatching {
                 app.assets.open("firmware_version.txt").bufferedReader().use { it.readText().trim() }
             }.getOrDefault(""),
+            appVersion = AppUpdater.currentVersion(app),
         )
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -43,6 +44,12 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
     init {
         api.host = _state.value.host
         binder.start()
+        viewModelScope.launch {
+            while (isActive) {
+                AppUpdater.latestVersion(getApplication())?.let { v -> _state.update { it.copy(appLatest = v) } }
+                delay(if (_state.value.appLatest.isBlank()) 60_000L else 15 * 60_000L)
+            }
+        }
         viewModelScope.launch {
             while (isActive) {
                 if (_state.value.updating) {
@@ -371,6 +378,28 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(connected = false, message = "Controlador voltando ao padrão…") }
             } catch (e: Exception) {
                 _state.update { it.copy(message = "Não consegui resetar") }
+            }
+        }
+    }
+
+    // ---------------- atualização do app ----------------
+
+    fun updateApp() {
+        val ctx = getApplication<Application>()
+        if (_state.value.appDownloading) return
+        if (!AppUpdater.canInstall(ctx)) {
+            _state.update { it.copy(message = "Permita \"Instalar apps desconhecidos\" e toque em Atualizar de novo") }
+            AppUpdater.openInstallPermission(ctx)
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(appDownloading = true, appProgress = 0f) }
+            try {
+                val f = AppUpdater.download(ctx) { p -> _state.update { it.copy(appProgress = p) } }
+                _state.update { it.copy(appDownloading = false) }
+                AppUpdater.install(ctx, f)
+            } catch (e: Exception) {
+                _state.update { it.copy(appDownloading = false, message = "Não consegui baixar. Precisa de internet (dados móveis ou Wi-Fi de casa).") }
             }
         }
     }
