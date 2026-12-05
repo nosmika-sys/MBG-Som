@@ -84,8 +84,21 @@ const EffectInfo EFFECTS[] = {
   {"Onda do som",           true,  2, "Velocidade", "Sensibilidade",     C_MUS},  // 65
   {"Quadrados do centro",   true,  3, "Queda",      "Sensibilidade",     C_MUS},  // 66
   {"Chuva no som",          true,  0, "Velocidade", "Sensibilidade",     C_MUS},  // 67
+  // ---- VU para barras ----
+  {"VU clássico",           true,  0, "Queda",      "Sensibilidade",     C_MUS},  // 68
+  {"VU com pico que cai",   true,  3, "Queda",      "Sensibilidade",     C_MUS},  // 69
+  {"VU em blocos",          true,  3, "Queda",      "Sensibilidade",     C_MUS},  // 70
+  {"VU grave x agudo",      true,  2, "Queda",      "Sensibilidade",     C_MUS},  // 71
+  {"VU arco-íris",          true,  0, "Queda",      "Sensibilidade",     C_MUS},  // 72
+  {"VU fogo",               true,  0, "Queda",      "Sensibilidade",     C_MUS},  // 73
+  {"VU pulsante",           true,  2, "Queda",      "Sensibilidade",     C_MUS},  // 74
+  {"VU bolinha quicando",   true,  2, "Queda",      "Sensibilidade",     C_MUS},  // 75
+  {"VU suave",              true,  2, "Queda",      "Sensibilidade",     C_MUS},  // 76
+  {"VU cometa",             true,  2, "Rastro",     "Sensibilidade",     C_MUS},  // 77
 };
 static const uint8_t FIRST_PANEL_FX = 50;
+static const uint8_t LAST_PANEL_FX = 67;   // 50..67 são efeitos de grade; do 68 em diante voltam a ser de fita
+static inline bool is2D(uint8_t fx) { return fx >= FIRST_PANEL_FX && fx <= LAST_PANEL_FX; }
 const uint8_t EFFECT_COUNT = sizeof(EFFECTS) / sizeof(EFFECTS[0]);
 
 struct ZoneState {
@@ -704,6 +717,147 @@ static void draw(uint8_t zi, uint16_t L) {
       break;
     }
 
+    // ================= VU para barras =================
+    case 68: {  // VU clássico: verde, amarelo e vermelho com pico
+      float lvl = clamp01(audioData.vol * sens);
+      s.env = follow(s.env, lvl, z.sx);
+      if (s.env >= s.peak) { s.peak = s.env; s.t0 = now; }
+      else if (now - s.t0 > 600) s.peak = fmaxf(0, s.peak - 0.5f * dt);
+      fill_solid(b, L, CRGB::Black);
+      uint16_t n = (uint16_t)(s.env * L + 0.5f);
+      for (uint16_t i = 0; i < n && i < L; i++) {
+        float f = (float)i / L;
+        CRGB c;
+        if (MC) c = z.col[f < 0.6f ? 0 : (f < 0.85f ? 1 : 2)];
+        else c = f < 0.6f ? CRGB(0, 255, 0) : (f < 0.85f ? CRGB(255, 180, 0) : CRGB(255, 0, 0));
+        b[i] = c;
+      }
+      int p = (int)(s.peak * (L - 1) + 0.5f);
+      if (s.peak > 0.03f && p < L) b[p] = CRGB::White;
+      break;
+    }
+
+    case 69: {  // VU com pico que cai com gravidade
+      float lvl = clamp01(audioData.vol * sens);
+      s.env = follow(s.env, lvl, z.sx);
+      if (s.env >= s.ballH[0]) { s.ballH[0] = s.env; s.ballV[0] = 0; }
+      else { s.ballV[0] += 1.6f * dt; s.ballH[0] = fmaxf(0, s.ballH[0] - s.ballV[0] * dt); }
+      fill_solid(b, L, CRGB::Black);
+      uint16_t n = (uint16_t)(s.env * L + 0.5f);
+      for (uint16_t i = 0; i < n && i < L; i++) b[i] = blend3(z.col, i * 255 / max<uint16_t>(1, L - 1));
+      int p = (int)(s.ballH[0] * (L - 1) + 0.5f);
+      if (s.ballH[0] > 0.03f && p < L) b[p] = z.col[2];
+      break;
+    }
+
+    case 70: {  // VU em blocos: segmentos com espaço, igual medidor antigo
+      float lvl = clamp01(audioData.vol * sens);
+      s.env = follow(s.env, lvl, z.sx);
+      fill_solid(b, L, CRGB::Black);
+      uint8_t seg = L >= 40 ? 4 : (L >= 16 ? 3 : 2);   // LEDs por bloco (o último fica apagado = espaço)
+      uint16_t nSeg = L / seg, on = (uint16_t)(s.env * nSeg + 0.5f);
+      for (uint16_t k = 0; k < on && k < nSeg; k++) {
+        CRGB c = blend3(z.col, k * 255 / max<uint16_t>(1, nSeg - 1));
+        for (uint8_t j = 0; j + 1 < seg; j++) b[k * seg + j] = c;
+      }
+      break;
+    }
+
+    case 71: {  // VU grave x agudo: do meio, um lado é o grave e o outro o agudo
+      float bl = clamp01(audioData.bass * sens), tl = clamp01(audioData.treble * sens * 1.6f);
+      s.env = follow(s.env, bl, z.sx);
+      s.peak = follow(s.peak, tl, z.sx);
+      fill_solid(b, L, CRGB::Black);
+      uint16_t half = L / 2;
+      uint16_t nb = (uint16_t)(s.env * half + 0.5f), nt = (uint16_t)(s.peak * (L - half) + 0.5f);
+      for (uint16_t i = 0; i < nb && i < half; i++) b[half - 1 - i] = scaled(z.col[0], 255 - i * 120 / max<uint16_t>(1, half));
+      for (uint16_t i = 0; i < nt && half + i < L; i++) b[half + i] = scaled(z.col[1], 255 - i * 120 / max<uint16_t>(1, L - half));
+      break;
+    }
+
+    case 72: {  // VU arco-íris
+      float lvl = clamp01(audioData.vol * sens);
+      s.env = follow(s.env, lvl, z.sx);
+      s.peak = fmaxf(s.env, s.peak - 0.4f * dt);
+      fill_solid(b, L, CRGB::Black);
+      uint16_t n = (uint16_t)(s.env * L + 0.5f);
+      for (uint16_t i = 0; i < n && i < L; i++) b[i] = hueCol((uint8_t)(i * 200 / max<uint16_t>(1, L)));
+      int p = (int)(s.peak * (L - 1) + 0.5f);
+      if (s.peak > 0.03f && p < L) b[p] = CRGB::White;
+      break;
+    }
+
+    case 73: {  // VU fogo: a barra sobe com cor de fogo e tremula
+      float lvl = clamp01(audioData.vol * sens);
+      s.env = follow(s.env, lvl, z.sx);
+      fill_solid(b, L, CRGB::Black);
+      float top = s.env * L;
+      for (uint16_t i = 0; i < L && i < top + 1; i++) {
+        float f = top > 0 ? i / top : 0;               // 0 na base, 1 no topo
+        uint8_t h = 255 - (uint8_t)(f * 170);
+        h = qsub8(h, random8(0, 40));
+        if (i > top) h = scale8(h, (uint8_t)((top - (i - 1)) * 255));
+        b[i] = heatCol(h);
+      }
+      break;
+    }
+
+    case 74: {  // VU pulsante: a barra pisca forte na batida
+      float lvl = clamp01(audioData.vol * sens);
+      s.env = follow(s.env, lvl, z.sx);
+      if (newBeat(s)) s.peak = 1.0f;
+      else s.peak *= 0.88f;
+      fill_solid(b, L, CRGB::Black);
+      uint16_t n = (uint16_t)(s.env * L + 0.5f);
+      uint8_t bri = 110 + (uint8_t)(s.peak * 145);
+      CRGB c = blend(z.col[0], z.col[1], (uint8_t)(s.peak * 255));
+      for (uint16_t i = 0; i < n && i < L; i++) b[i] = scaled(c, bri);
+      break;
+    }
+
+    case 75: {  // VU bolinha quicando: a barra joga uma bolinha pra cima
+      float lvl = clamp01(audioData.vol * sens);
+      s.env = follow(s.env, lvl, z.sx);
+      if (s.ballH[0] <= s.env) { s.ballH[0] = s.env; s.ballV[0] = fmaxf(s.ballV[0], 0); }
+      if (newBeat(s) && s.env > 0.15f) s.ballV[0] = 0.8f + s.env;          // chute na batida
+      s.ballV[0] -= 2.5f * dt;
+      s.ballH[0] += s.ballV[0] * dt;
+      if (s.ballH[0] > 1) { s.ballH[0] = 1; s.ballV[0] = 0; }
+      if (s.ballH[0] < s.env) { s.ballH[0] = s.env; s.ballV[0] = 0; }
+      fill_solid(b, L, CRGB::Black);
+      uint16_t n = (uint16_t)(s.env * L + 0.5f);
+      for (uint16_t i = 0; i < n && i < L; i++) b[i] = scaled(z.col[0], 120 + i * 135 / max<uint16_t>(1, L));
+      int p = (int)(s.ballH[0] * (L - 1) + 0.5f);
+      if (p < L && s.ballH[0] > 0.02f) b[p] = z.col[1];
+      break;
+    }
+
+    case 76: {  // VU suave: ponta da barra com degradê, sem degraus
+      float lvl = clamp01(audioData.vol * sens);
+      s.env = follow(s.env, lvl, z.sx);
+      float top = s.env * L;
+      for (uint16_t i = 0; i < L; i++) {
+        CRGB c = blend(z.col[0], z.col[1], (uint8_t)(i * 255 / max<uint16_t>(1, L - 1)));
+        float a = top - i;                              // >1 aceso, 0..1 ponta, <0 apagado
+        if (a >= 1) b[i] = c;
+        else if (a > 0) b[i] = scaled(c, (uint8_t)(a * 255));
+        else b[i] = CRGB::Black;
+      }
+      break;
+    }
+
+    case 77: {  // VU cometa: a cabeça vai até o nível do som e deixa rastro
+      float lvl = clamp01(audioData.vol * sens);
+      s.env = follow(s.env, lvl, 120);
+      fadeToBlackBy(b, L, 40 + (255 - z.sx) / 3);
+      int p = (int)(s.env * (L - 1) + 0.5f);
+      if (p < L && s.env > 0.02f) {
+        b[p] = z.col[1];
+        if (p > 0) b[p - 1] = blend(b[p - 1], z.col[0], 160);
+      }
+      break;
+    }
+
     default:
       fill_solid(b, L, CRGB::Black);
   }
@@ -1003,7 +1157,7 @@ void renderZone(uint8_t zi, CRGB* dest, uint16_t count) {
   if (count == 0) return;
 
   // efeitos de painel: desenha em grade (colunas x linhas) e converte pra ordem da fita
-  if (z.fx >= FIRST_PANEL_FX) {
+  if (is2D(z.fx)) {
     // zona normal (sem painel) = uma barra só: 1 coluna com todos os LEDs
     uint16_t W = z.mw ? z.mw : 1, H = count / W;
     if (H == 0) { W = count; H = 1; }
@@ -1017,6 +1171,29 @@ void renderZone(uint8_t zi, CRGB* dest, uint16_t count) {
         uint16_t x = i / H, y = i % H;
         if (z.ms && (x & 1)) y = H - 1 - y;   // zigue-zague: colunas ímpares descem
         c = src[x * H + y];
+      }
+      if (z.bri < 255) c.nscale8_video(z.bri);
+      dest[z.rev ? (count - 1 - i) : i] = c;
+    }
+    return;
+  }
+
+  // efeito de fita (1D) numa zona de painel: cada coluna mostra o efeito de baixo pra cima
+  if (z.mw > 0 && z.mw < count) {
+    uint16_t W = z.mw, H = count / W;
+    uint16_t hh = H / 2;
+    uint16_t L = z.mir ? (H - hh) : H;
+    if (!ensureBuf(zi, L)) return;
+    draw(zi, L);
+    CRGB* src = zs[zi].buf;
+    for (uint16_t i = 0; i < count; i++) {
+      CRGB c = CRGB::Black;
+      if (i < W * H) {
+        uint16_t x = i / H, y = i % H;
+        if (z.ms && (x & 1)) y = H - 1 - y;
+        uint16_t si = z.mir ? ((y >= hh) ? (y - hh) : (hh - 1 - y)) : y;
+        if (si >= L) si = L - 1;
+        c = src[si];
       }
       if (z.bri < 255) c.nscale8_video(z.bri);
       dest[z.rev ? (count - 1 - i) : i] = c;
