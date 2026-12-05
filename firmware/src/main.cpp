@@ -78,6 +78,7 @@ static void clampZone(Zone& z) {
   if (z.start >= hw.ledCount) { z.start = 0; z.count = 0; }
   if ((uint32_t)z.start + z.count > hw.ledCount) z.count = hw.ledCount - z.start;
   if (z.fx >= EFFECT_COUNT) z.fx = 0;
+  if (z.mw > 64) z.mw = 64;
 }
 
 // ---------------------------------------------------------------- JSON
@@ -94,6 +95,8 @@ static void zoneToJson(JsonObject o, const Zone& z, int id) {
   o["on"] = z.on;
   o["rev"] = z.rev;
   o["mi"] = z.mir;
+  o["mw"] = z.mw;
+  o["ms"] = z.ms;
   JsonArray c = o["col"].to<JsonArray>();
   for (int k = 0; k < 3; k++) {
     JsonArray cc = c.add<JsonArray>();
@@ -114,6 +117,8 @@ static void zoneFromJson(JsonObjectConst o, Zone& z) {
   if (o["on"].is<bool>()) z.on = o["on"].as<bool>();
   if (o["rev"].is<bool>()) z.rev = o["rev"].as<bool>();
   if (o["mi"].is<bool>()) z.mir = o["mi"].as<bool>();
+  if (o["mw"].is<int>()) z.mw = o["mw"].as<uint8_t>();
+  if (o["ms"].is<bool>()) z.ms = o["ms"].as<bool>();
   if (o["col"].is<JsonArrayConst>()) {
     JsonArrayConst c = o["col"].as<JsonArrayConst>();
     for (size_t k = 0; k < 3 && k < c.size(); k++) {
@@ -365,8 +370,9 @@ static void handlePostState() {
       if (id < 0 || id >= zoneCount) continue;
       uint8_t oldFx = zones[id].fx;
       bool oldMir = zones[id].mir;
+      uint8_t oldMw = zones[id].mw;
       zoneFromJson(o, zones[id]);
-      if (zones[id].fx != oldFx || zones[id].mir != oldMir) resetZoneState(id);
+      if (zones[id].fx != oldFx || zones[id].mir != oldMir || zones[id].mw != oldMw) resetZoneState(id);
     }
   }
   updateRelay();
