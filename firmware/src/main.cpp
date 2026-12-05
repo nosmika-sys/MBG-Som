@@ -97,6 +97,7 @@ static void zoneToJson(JsonObject o, const Zone& z, int id) {
   o["mi"] = z.mir;
   o["mw"] = z.mw;
   o["ms"] = z.ms;
+  o["mc"] = z.mc;
   JsonArray c = o["col"].to<JsonArray>();
   for (int k = 0; k < 3; k++) {
     JsonArray cc = c.add<JsonArray>();
@@ -119,6 +120,7 @@ static void zoneFromJson(JsonObjectConst o, Zone& z) {
   if (o["mi"].is<bool>()) z.mir = o["mi"].as<bool>();
   if (o["mw"].is<int>()) z.mw = o["mw"].as<uint8_t>();
   if (o["ms"].is<bool>()) z.ms = o["ms"].as<bool>();
+  if (o["mc"].is<bool>()) z.mc = o["mc"].as<bool>();
   if (o["col"].is<JsonArrayConst>()) {
     JsonArrayConst c = o["col"].as<JsonArrayConst>();
     for (size_t k = 0; k < 3 && k < c.size(); k++) {

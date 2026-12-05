@@ -163,6 +163,32 @@ static bool newBeat(ZoneState& s) {
   return false;
 }
 
+// ---------- "minhas cores": troca as cores fixas dos efeitos pelas cores da zona ----------
+static bool MC = false;
+static CRGBPalette16 userPal;   // cor1 -> cor2 -> cor3 -> cor1 (dá a volta, como o arco-íris)
+static CRGBPalette16 userHeat;  // preto -> cor1 -> cor2 -> cor3 (no lugar do fogo)
+
+static void setupColors(const Zone& z) {
+  MC = z.mc;
+  if (MC) {
+    userPal = CRGBPalette16(z.col[0], z.col[1], z.col[2], z.col[0]);
+    userHeat = CRGBPalette16(CRGB::Black, z.col[0], z.col[1], z.col[2]);
+  }
+}
+static inline CRGB hueCol(uint8_t h, uint8_t sat = 255, uint8_t val = 255) {
+  if (MC) return ColorFromPalette(userPal, h, val, LINEARBLEND);
+  return CHSV(h, sat, val);
+}
+static inline CRGB heatCol(uint8_t t) {
+  if (MC) return ColorFromPalette(userHeat, scale8(t, 240), 255, LINEARBLEND);
+  return HeatColor(t);
+}
+static void rainbowFill(CRGB* b, uint16_t L, uint8_t hue, uint8_t delta) {
+  if (!MC) { fill_rainbow(b, L, hue, delta); return; }
+  for (uint16_t i = 0; i < L; i++) b[i] = ColorFromPalette(userPal, (uint8_t)(hue + i * delta), 255, LINEARBLEND);
+}
+static inline CRGB fixedCol(const Zone& z, uint8_t slot, CRGB def) { return MC ? z.col[slot] : def; }
+
 static void fire(ZoneState& s, uint16_t L, uint8_t cooling, uint8_t sparking) {
   uint8_t* heat = s.heat;
   for (uint16_t i = 0; i < L; i++) heat[i] = qsub8(heat[i], random8(0, ((cooling * 10) / L) + 2));
@@ -171,7 +197,7 @@ static void fire(ZoneState& s, uint16_t L, uint8_t cooling, uint8_t sparking) {
     int y = random8(min<int>(7, L));
     heat[y] = qadd8(heat[y], random8(160, 255));
   }
-  for (uint16_t j = 0; j < L; j++) s.buf[j] = HeatColor(heat[j]);
+  for (uint16_t j = 0; j < L; j++) s.buf[j] = heatCol(heat[j]);
 }
 
 static void draw(uint8_t zi, uint16_t L) {
@@ -184,6 +210,7 @@ static void draw(uint8_t zi, uint16_t L) {
   s.lastMs = now;
   s.frame++;
   const float sens = z.ix / 128.0f;
+  setupColors(z);
 
   switch (z.fx) {
     case 0:  // Cor sólida
@@ -198,7 +225,7 @@ static void draw(uint8_t zi, uint16_t L) {
 
     case 2: {  // Arco-íris
       uint8_t hue = (uint8_t)((now * (uint32_t)(z.sx + 1)) >> 11);
-      fill_rainbow(b, L, hue, 1 + z.ix / 16);
+      rainbowFill(b, L, hue, 1 + z.ix / 16);
       break;
     }
 
@@ -244,8 +271,8 @@ static void draw(uint8_t zi, uint16_t L) {
       uint8_t phase = (now / (40 + (255 - z.sx) * 2)) % 8;
       fill_solid(b, L, CRGB::Black);
       uint16_t half = L / 2;
-      if (phase == 0 || phase == 2) fill_solid(b, half, CRGB::Red);
-      if (phase == 4 || phase == 6) fill_solid(b + half, L - half, CRGB::Blue);
+      if (phase == 0 || phase == 2) fill_solid(b, half, fixedCol(z, 0, CRGB::Red));
+      if (phase == 4 || phase == 6) fill_solid(b + half, L - half, fixedCol(z, 1, CRGB::Blue));
       break;
     }
 
@@ -273,7 +300,7 @@ static void draw(uint8_t zi, uint16_t L) {
       fadeToBlackBy(b, L, 8 + z.sx / 10);
       uint8_t spawn = 1 + L / 80;
       for (uint8_t k = 0; k < spawn; k++)
-        if (random8() < 40 + z.ix / 2) b[random16(L)] += CHSV(random8(), 200, 255);
+        if (random8() < 40 + z.ix / 2) b[random16(L)] += hueCol(random8(), 200, 255);
       break;
     }
 
@@ -372,7 +399,7 @@ static void draw(uint8_t zi, uint16_t L) {
     case 20: {  // Cor da música
       float lvl = clamp01(audioData.vol * sens);
       s.env = follow(s.env, lvl, z.sx);
-      fill_solid(b, L, CHSV(audioData.domBand * 15, 255, (uint8_t)(s.env * 255)));
+      fill_solid(b, L, hueCol(audioData.domBand * 15, 255, (uint8_t)(s.env * 255)));
       break;
     }
 
@@ -381,7 +408,7 @@ static void draw(uint8_t zi, uint16_t L) {
       if (s.frame % every == 0) {
         for (int i = L - 1; i > 0; i--) b[i] = b[i - 1];
         float lvl = clamp01(audioData.vol * sens);
-        b[0] = CHSV(audioData.domBand * 15, 255, (uint8_t)(lvl * 255));
+        b[0] = hueCol(audioData.domBand * 15, 255, (uint8_t)(lvl * 255));
       }
       break;
     }
@@ -475,7 +502,7 @@ static void draw(uint8_t zi, uint16_t L) {
       fadeToBlackBy(b, L, 20);
       uint8_t n = 2 + z.ix / 40, hue = 0;
       for (uint8_t k = 0; k < n; k++) {
-        b[beatsin16(k + 3 + z.sx / 24, 0, L - 1)] |= CHSV(hue, 220, 255);
+        b[beatsin16(k + 3 + z.sx / 24, 0, L - 1)] |= hueCol(hue, 220, 255);
         hue += 256 / n;
       }
       break;
@@ -497,8 +524,8 @@ static void draw(uint8_t zi, uint16_t L) {
       fill_solid(b, L, CRGB::Black);
       uint16_t half = L / 2;
       if (ph == 0 || ph == 2) {
-        if (side) fill_solid(b, half, CRGB::Red);
-        else fill_solid(b + half, L - half, CRGB::White);
+        if (side) fill_solid(b, half, fixedCol(z, 0, CRGB::Red));
+        else fill_solid(b + half, L - half, fixedCol(z, 1, CRGB::White));
       }
       break;
     }
@@ -528,14 +555,14 @@ static void draw(uint8_t zi, uint16_t L) {
 
     case 35: {  // Festa
       uint8_t off = (uint8_t)((now * (uint32_t)(z.sx + 1)) >> 10);
-      for (uint16_t i = 0; i < L; i++) b[i] = ColorFromPalette(PartyColors_p, (uint8_t)(i * (1 + z.ix / 24) + off), 255, LINEARBLEND);
+      for (uint16_t i = 0; i < L; i++) b[i] = ColorFromPalette(MC ? userPal : CRGBPalette16(PartyColors_p), (uint8_t)(i * (1 + z.ix / 24) + off), 255, LINEARBLEND);
       break;
     }
 
     case 36:    // Aurora
     case 37:    // Oceano
     case 38: {  // Lava
-      CRGBPalette16 pal = z.fx == 36 ? auroraPal : (z.fx == 37 ? CRGBPalette16(OceanColors_p) : CRGBPalette16(LavaColors_p));
+      CRGBPalette16 pal = MC ? userPal : z.fx == 36 ? auroraPal : (z.fx == 37 ? CRGBPalette16(OceanColors_p) : CRGBPalette16(LavaColors_p));
       uint16_t scale = 8 + z.ix / 3;
       uint32_t t = (now * (uint32_t)(z.sx + 8)) >> 6;
       for (uint16_t i = 0; i < L; i++) {
@@ -612,7 +639,7 @@ static void draw(uint8_t zi, uint16_t L) {
       float lvl = clamp01(audioData.vol * sens);
       s.env = follow(s.env, lvl, 200);
       s.pos += (5 + s.env * (30 + z.sx)) * dt;
-      fill_rainbow(b, L, (uint8_t)s.pos, 3);
+      rainbowFill(b, L, (uint8_t)s.pos, 3);
       nscale8_video(b, L, 30 + (uint8_t)(s.env * 225));
       break;
     }
@@ -637,7 +664,7 @@ static void draw(uint8_t zi, uint16_t L) {
       fadeToBlackBy(b, L, 20 + (255 - z.sx) / 8);
       float lvl = clamp01(audioData.vol * sens);
       uint16_t n = (uint16_t)(lvl * lvl * L / 8);
-      for (uint16_t k = 0; k < n; k++) b[random16(L)] = CHSV(audioData.domBand * 15 + random8(30), 255, 255);
+      for (uint16_t k = 0; k < n; k++) b[random16(L)] = hueCol(audioData.domBand * 15 + random8(30), 255, 255);
       break;
     }
 
@@ -685,6 +712,7 @@ static void draw2D(uint8_t zi, uint16_t W, uint16_t H) {
   s.lastMs = now;
   s.frame++;
   const float sens = z.ix / 128.0f;
+  setupColors(z);
   auto XY = [&](int x, int y) -> CRGB& { return b[x * H + y]; };
   const float cx = (W - 1) / 2.0f, cy = (H - 1) / 2.0f;
 
@@ -765,7 +793,7 @@ static void draw2D(uint8_t zi, uint16_t W, uint16_t H) {
         for (uint16_t y = 0; y < H; y++) heat[y] = qsub8(heat[y], random8(0, ((cooling * 10) / H) + 2));
         for (int y = H - 1; y >= 2; y--) heat[y] = (heat[y - 1] + heat[y - 2] + heat[y - 2]) / 3;
         if (random8() < sparking) { int y = random8(min<int>(2, H)); heat[y] = qadd8(heat[y], random8(160, 255)); }
-        for (uint16_t y = 0; y < H; y++) XY(x, y) = HeatColor(heat[y]);
+        for (uint16_t y = 0; y < H; y++) XY(x, y) = heatCol(heat[y]);
       }
       break;
     }
@@ -785,7 +813,7 @@ static void draw2D(uint8_t zi, uint16_t W, uint16_t H) {
       uint8_t off = (uint8_t)((now * (uint32_t)(z.sx + 1)) >> 11);
       uint8_t k = 4 + z.ix / 8;
       for (uint16_t x = 0; x < W; x++)
-        for (uint16_t y = 0; y < H; y++) XY(x, y) = CHSV((uint8_t)((x + y) * k + off), 255, 255);
+        for (uint16_t y = 0; y < H; y++) XY(x, y) = hueCol((uint8_t)((x + y) * k + off), 255, 255);
       break;
     }
 
@@ -795,7 +823,7 @@ static void draw2D(uint8_t zi, uint16_t W, uint16_t H) {
       for (uint16_t x = 0; x < W; x++)
         for (uint16_t y = 0; y < H; y++) {
           uint8_t v = sin8(x * k + t) / 3 + sin8(y * k + t / 2) / 3 + sin8((x + y) * k / 2 + t / 3) / 3;
-          XY(x, y) = ColorFromPalette(RainbowColors_p, v * 3, 255, LINEARBLEND);
+          XY(x, y) = ColorFromPalette(MC ? userPal : CRGBPalette16(RainbowColors_p), v * 3, 255, LINEARBLEND);
         }
       break;
     }

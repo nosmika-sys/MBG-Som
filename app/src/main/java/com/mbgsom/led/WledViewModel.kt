@@ -102,6 +102,7 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
                     bri = st.optInt("bri", 128),
                     zones = Parse.zones(st),
                 panelSupported = st.optJSONArray("zones")?.optJSONObject(0)?.has("mw") == true,
+                myColorsSupported = st.optJSONArray("zones")?.optJSONObject(0)?.has("mc") == true,
                     effects = effects,
                     scenes = scenes,
                     config = cfg,
@@ -134,6 +135,7 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
                 bri = st.optInt("bri", it.bri),
                 zones = Parse.zones(st),
                 panelSupported = st.optJSONArray("zones")?.optJSONObject(0)?.has("mw") == true,
+                myColorsSupported = st.optJSONArray("zones")?.optJSONObject(0)?.has("mc") == true,
             )
         }
     }
@@ -209,6 +211,9 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
 
     fun zonePanel(id: Int, cols: Int) =
         changeZone(id, "mw", 0, { it.copy(mw = cols) }) { put("mw", cols) }
+
+    fun zoneMyColors(id: Int, v: Boolean) =
+        changeZone(id, "mc", 0, { it.copy(mc = v) }) { put("mc", v) }
 
     fun zoneSnake(id: Int, v: Boolean) =
         changeZone(id, "ms", 0, { it.copy(ms = v) }) { put("ms", v) }

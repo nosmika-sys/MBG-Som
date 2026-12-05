@@ -19,6 +19,7 @@ data class Zone(
     val mi: Boolean,
     val mw: Int = 0,
     val ms: Boolean = true,
+    val mc: Boolean = false,
 ) {
     val count: Int get() = stop - start
 }
@@ -98,6 +99,7 @@ data class UiState(
     val appDownloading: Boolean = false,
     val appProgress: Float = 0f,
     val panelSupported: Boolean = true,
+    val myColorsSupported: Boolean = true,
 ) {
     val appUpdateAvailable: Boolean
         get() = appLatest.isNotBlank() && AppUpdater.build(appLatest) > AppUpdater.build(appVersion)
@@ -141,6 +143,7 @@ object Parse {
                     mi = z.optBoolean("mi", false),
                     mw = z.optInt("mw", 0),
                     ms = z.optBoolean("ms", true),
+                    mc = z.optBoolean("mc", false),
                 )
             )
         }
@@ -170,6 +173,7 @@ object Parse {
             .put("mi", z.mi)
             .put("mw", z.mw)
             .put("ms", z.ms)
+            .put("mc", z.mc)
             .put("col", cols)
     }
 

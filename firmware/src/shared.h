@@ -24,6 +24,7 @@ struct Zone {
   bool mir;
   uint8_t mw;   // painel: número de colunas (tiras). 0 = fita normal
   bool ms;      // painel ligado em zigue-zague
+  bool mc;      // "minhas cores": efeitos de cor fixa (arco-íris, fogo...) usam as 3 cores da zona
 };
 
 struct HwConfig {

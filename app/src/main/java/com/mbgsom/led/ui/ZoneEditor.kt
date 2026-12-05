@@ -100,15 +100,22 @@ fun ZoneEditor(z: Zone, s: UiState, vm: WledViewModel, onBack: () -> Unit) {
             }
 
             Section("Cores") {
+                // efeitos de cor fixa (arco-íris, fogo, polícia...) também podem usar as cores da zona
+                val shown = if (nColors == 0) (if (z.mc && s.myColorsSupported) 3 else 0) else nColors
                 if (nColors == 0) {
-                    Text(
-                        "Esse efeito usa as cores dele mesmo (arco-íris/fogo).",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                } else {
-                    val labels = listOf("Cor 1", "Cor 2", "Cor 3").take(nColors)
-                    val active = if (slot >= nColors) 0 else slot
-                    if (nColors > 1) {
+                    if (s.myColorsSupported) {
+                        SwitchRow("Usar minhas cores (no lugar das cores do efeito)", z.mc) { vm.zoneMyColors(z.id, it) }
+                    } else {
+                        Text(
+                            "Para trocar as cores desse efeito, atualize o controlador (faixa no topo ou Config).",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                if (shown > 0) {
+                    val labels = listOf("Cor 1", "Cor 2", "Cor 3").take(shown)
+                    val active = if (slot >= shown) 0 else slot
+                    if (shown > 1) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             labels.forEachIndexed { i, label ->
                                 FilterChip(
