@@ -23,6 +23,8 @@ static uint32_t dirtySince = 0;
 static uint32_t rebootAt = 0;
 static uint32_t lastFrame = 0;
 static bool updateOk = false;
+static bool staTrying = false;
+static uint32_t staSince = 0;
 static bool otaActive = false;      // durante a atualização: sem efeitos e sem microfone (deixa a CPU pro Wi-Fi e pra flash)
 static uint32_t otaLastData = 0;
 
@@ -585,7 +587,37 @@ static void setupWifi() {
   WiFi.softAPConfig(ip, ip, mask);
   const char* pass = strlen(wifiCfg.apPass) >= 8 ? wifiCfg.apPass : NULL;
   WiFi.softAP(wifiCfg.apName, pass);
-  if (wifiCfg.staSsid[0]) WiFi.begin(wifiCfg.staSsid, wifiCfg.staPass);
+  if (wifiCfg.staSsid[0]) {
+    WiFi.setAutoReconnect(false);   // quem cuida de reconectar é o wifiTick()
+    WiFi.begin(wifiCfg.staSsid, wifiCfg.staPass);
+    staTrying = true;
+    staSince = millis();
+  } else {
+    WiFi.enableSTA(false);
+  }
+}
+
+// Wi-Fi de casa: se não achar a rede em 20 s, desliga a busca.
+// Procurar a rede de casa faz o ESP32 trocar de canal o tempo todo e a rede MBG-Som-LED
+// fica instável (o celular não conecta fora de casa). Tenta de novo a cada 3 min,
+// mas só se ninguém estiver conectado na rede do controlador.
+static void wifiTick(uint32_t now) {
+  if (!wifiCfg.staSsid[0]) return;
+  bool up = WiFi.status() == WL_CONNECTED;
+  if (up) { staTrying = false; staSince = now; return; }
+  if (staTrying) {
+    if (now - staSince > 20000) {
+      WiFi.disconnect(false, false);
+      WiFi.enableSTA(false);
+      staTrying = false;
+      staSince = now;
+    }
+  } else if (now - staSince > 180000 && WiFi.softAPgetStationNum() == 0) {
+    WiFi.enableSTA(true);
+    WiFi.begin(wifiCfg.staSsid, wifiCfg.staPass);
+    staTrying = true;
+    staSince = now;
+  }
 }
 
 // ---------------------------------------------------------------- main
@@ -607,6 +639,7 @@ void setup() {
 void loop() {
   server.handleClient();
   uint32_t now = millis();
+  wifiTick(now);
   if (otaActive) {
     // envio interrompido sem aviso: volta ao normal
     if (!rebootAt && now - otaLastData > 20000) { Update.abort(); otaStop(); }
