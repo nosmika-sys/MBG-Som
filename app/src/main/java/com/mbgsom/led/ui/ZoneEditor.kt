@@ -136,6 +136,30 @@ fun ZoneEditor(z: Zone, s: UiState, vm: WledViewModel, onBack: () -> Unit) {
                 SwitchRow("Espelhar (efeito sai do meio)", z.mi) { vm.zoneMirror(z.id, it) }
             }
 
+            Section("Painel (matriz)") {
+                val maxCols = minOf(64, maxOf(1, z.count))
+                SwitchRow("É um painel (várias tiras lado a lado)", z.mw > 0) { on ->
+                    vm.zonePanel(z.id, if (on) minOf(6, maxCols) else 0)
+                }
+                if (z.mw > 0) {
+                    if (maxCols > 1) {
+                        LabeledSlider("Colunas (tiras)", z.mw.coerceIn(1, maxCols), 1..maxCols, showPercent = false) {
+                            vm.zonePanel(z.id, it)
+                        }
+                    }
+                    val rows = z.count / z.mw
+                    val sobra = z.count - rows * z.mw
+                    Text("Grade: ${z.mw} colunas × $rows LEDs" + if (sobra > 0) " ($sobra LEDs sobrando ficam apagados)" else "")
+                    SwitchRow("Ligação em zigue-zague (DO no fim de uma tira vai pro DIN da próxima no mesmo lado)", z.ms) {
+                        vm.zoneSnake(z.id, it)
+                    }
+                    Text(
+                        "Use os efeitos da categoria \"Painel\". A primeira tira (onde entra o sinal) é a coluna da esquerda e o 1º LED fica embaixo.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+
             Section("Nome e tamanho") {
                 Text("LEDs ${z.start + 1} a ${z.stop} (${z.stop - z.start} LEDs)")
                 OutlinedButton(onClick = { showRange = true }, modifier = Modifier.fillMaxWidth()) {

@@ -198,6 +198,12 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
     fun zoneMirror(id: Int, v: Boolean) =
         changeZone(id, "mi", 0, { it.copy(mi = v) }) { put("mi", v) }
 
+    fun zonePanel(id: Int, cols: Int) =
+        changeZone(id, "mw", 0, { it.copy(mw = cols) }) { put("mw", cols) }
+
+    fun zoneSnake(id: Int, v: Boolean) =
+        changeZone(id, "ms", 0, { it.copy(ms = v) }) { put("ms", v) }
+
     fun zoneColor(id: Int, slot: Int, color: Int) {
         changeZone(id, "col", 50, { z ->
             z.copy(colors = z.colors.toMutableList().also { it[slot] = color })

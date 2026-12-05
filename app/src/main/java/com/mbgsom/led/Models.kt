@@ -17,6 +17,8 @@ data class Zone(
     val ix: Int,
     val rev: Boolean,
     val mi: Boolean,
+    val mw: Int = 0,
+    val ms: Boolean = true,
 ) {
     val count: Int get() = stop - start
 }
@@ -127,6 +129,8 @@ object Parse {
                     ix = z.optInt("ix", 128),
                     rev = z.optBoolean("rev", false),
                     mi = z.optBoolean("mi", false),
+                    mw = z.optInt("mw", 0),
+                    ms = z.optBoolean("ms", true),
                 )
             )
         }
@@ -154,6 +158,8 @@ object Parse {
             .put("on", z.on)
             .put("rev", z.rev)
             .put("mi", z.mi)
+            .put("mw", z.mw)
+            .put("ms", z.ms)
             .put("col", cols)
     }
 
