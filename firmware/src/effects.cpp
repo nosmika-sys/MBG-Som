@@ -74,6 +74,16 @@ const EffectInfo EFFECTS[] = {
   {"Chuva digital",         false, 1, "Velocidade", "Quantidade",        C_PAN},  // 55
   {"Arco-íris diagonal",    false, 0, "Velocidade", "Tamanho das cores", C_PAN},  // 56
   {"Plasma",                false, 0, "Velocidade", "Tamanho",           C_PAN},  // 57
+  {"Barras do meio",        true,  3, "Queda",      "Sensibilidade",     C_PAN},  // 58
+  {"Cascata do som",        true,  0, "Velocidade", "Sensibilidade",     C_PAN},  // 59
+  {"Colunas na batida",     true,  2, "Apagar",     "Sensibilidade",     C_PAN},  // 60
+  {"Fogo no som",           true,  0, "Altura",     "Sensibilidade",     C_PAN},  // 61
+  {"Equalizador arco-íris", true,  0, "Queda",      "Sensibilidade",     C_PAN},  // 62
+  {"Pontos dançando",       true,  2, "Rastro",     "Sensibilidade",     C_PAN},  // 63
+  {"Flash na batida",       true,  2, "Queda",      "Sensibilidade",     C_PAN},  // 64
+  {"Onda do som",           true,  2, "Velocidade", "Sensibilidade",     C_PAN},  // 65
+  {"Quadrados do centro",   true,  3, "Queda",      "Sensibilidade",     C_PAN},  // 66
+  {"Chuva no som",          true,  0, "Velocidade", "Sensibilidade",     C_PAN},  // 67
 };
 static const uint8_t FIRST_PANEL_FX = 50;
 const uint8_t EFFECT_COUNT = sizeof(EFFECTS) / sizeof(EFFECTS[0]);
@@ -715,6 +725,20 @@ static void draw2D(uint8_t zi, uint16_t W, uint16_t H) {
   setupColors(z);
   auto XY = [&](int x, int y) -> CRGB& { return b[x * H + y]; };
   const float cx = (W - 1) / 2.0f, cy = (H - 1) / 2.0f;
+  // espectro suavizado e nível de cada coluna (cada coluna pega um grupo de faixas de frequência)
+  auto updSpec = [&](float fall) {
+    for (int k = 0; k < NUM_BANDS; k++) {
+      float v = clamp01(audioData.bands[k] * sens);
+      s.spec[k] = v > s.spec[k] ? v : s.spec[k] * fall;
+    }
+  };
+  auto colLvl = [&](uint16_t x) -> float {
+    int b0 = x * NUM_BANDS / W, b1 = max<int>(b0 + 1, (x + 1) * NUM_BANDS / W);
+    float v = 0;
+    for (int k = b0; k < b1 && k < NUM_BANDS; k++) v = fmaxf(v, s.spec[k]);
+    return v;
+  };
+  const float fall = 0.55f + (z.sx / 255.0f) * 0.4f;
 
   switch (z.fx) {
     case 50: {  // Equalizador: uma faixa de frequência por coluna
@@ -828,6 +852,147 @@ static void draw2D(uint8_t zi, uint16_t W, uint16_t H) {
       break;
     }
 
+    case 58: {  // Barras do meio: cada coluna cresce do meio pra cima e pra baixo
+      updSpec(fall);
+      fill_solid(b, L, CRGB::Black);
+      float half = H / 2.0f;
+      for (uint16_t x = 0; x < W; x++) {
+        float h = colLvl(x) * half;
+        for (uint16_t y = 0; y < H; y++) {
+          float d = fabsf(y - cy);
+          if (d < h || (h > 0.15f && d < 0.6f)) XY(x, y) = blend3(z.col, (uint8_t)fminf(255, d / half * 255));
+        }
+      }
+      break;
+    }
+
+    case 59: {  // Cascata do som: o espectro entra por cima e vai descendo
+      updSpec(0.7f);
+      uint8_t every = 1 + (255 - z.sx) / 40;
+      if (s.frame % every == 0) {
+        for (uint16_t x = 0; x < W; x++) {
+          for (uint16_t y = 0; y + 1 < H; y++) XY(x, y) = XY(x, y + 1);
+          float v = colLvl(x);
+          XY(x, H - 1) = v > 0.08f ? hueCol((uint8_t)(x * 255 / max<uint16_t>(1, W)), 255, (uint8_t)(v * 255)) : CRGB::Black;
+        }
+      }
+      break;
+    }
+
+    case 60: {  // Colunas na batida: cada batida acende colunas inteiras
+      fadeToBlackBy(b, L, 10 + z.sx / 5);
+      if (newBeat(s) && audioData.bass * sens > 0.12f) {
+        uint8_t n = 1 + (uint8_t)(clamp01(audioData.bass * sens) * (W / 2));
+        CRGB c = z.col[audioData.beatCount & 1];
+        for (uint8_t k = 0; k < n; k++) {
+          uint16_t x = random16(W);
+          for (uint16_t y = 0; y < H; y++) XY(x, y) = c;
+        }
+      }
+      break;
+    }
+
+    case 61: {  // Fogo no som: cada coluna pega fogo com a sua faixa de frequência
+      updSpec(0.75f);
+      uint8_t cooling = 110 - z.sx / 3;
+      for (uint16_t x = 0; x < W; x++) {
+        uint8_t* heat = s.heat + x * H;
+        float v = colLvl(x);
+        for (uint16_t y = 0; y < H; y++) heat[y] = qsub8(heat[y], random8(0, ((cooling * 10) / H) + 2));
+        for (int y = H - 1; y >= 2; y--) heat[y] = (heat[y - 1] + heat[y - 2] + heat[y - 2]) / 3;
+        if (H >= 2) heat[1] = (heat[1] + heat[0]) / 2;
+        if (v > 0.1f && random8() < (uint8_t)(v * 255)) {
+          int y = random8(min<int>(2, H));
+          heat[y] = qadd8(heat[y], 120 + (uint8_t)(v * 135));
+        }
+        for (uint16_t y = 0; y < H; y++) XY(x, y) = heatCol(heat[y]);
+      }
+      break;
+    }
+
+    case 62: {  // Equalizador arco-íris
+      updSpec(fall);
+      fill_solid(b, L, CRGB::Black);
+      for (uint16_t x = 0; x < W && x < 64; x++) {
+        float hgt = colLvl(x) * H;
+        s.colPeak[x] = fmaxf(hgt, s.colPeak[x] - 6.0f * dt);
+        uint8_t hue = (uint8_t)(x * 255 / max<uint16_t>(1, W));
+        for (uint16_t y = 0; y < H && y < hgt; y++) XY(x, y) = hueCol(hue + y * 6);
+        int py = (int)s.colPeak[x];
+        if (s.colPeak[x] > 0.3f && py < H) XY(x, py) = CRGB::White;
+      }
+      break;
+    }
+
+    case 63: {  // Pontos dançando: um ponto por coluna na altura do som, com rastro
+      updSpec(0.8f);
+      fadeToBlackBy(b, L, 120 - z.sx / 3);
+      for (uint16_t x = 0; x < W; x++) {
+        float v = colLvl(x);
+        if (v < 0.05f) continue;
+        uint16_t y = (uint16_t)(v * (H - 1) + 0.5f);
+        XY(x, y) = blend(z.col[0], z.col[1], (uint8_t)(x * 255 / max<uint16_t>(1, W - 1)));
+      }
+      break;
+    }
+
+    case 64: {  // Flash na batida: o painel todo pisca na batida e brilha com os agudos
+      if (newBeat(s) && audioData.bass * sens > 0.12f) s.env = 1.0f;
+      else s.env *= 0.80f + (z.sx / 255.0f) * 0.17f;
+      fill_solid(b, L, scaled(z.col[0], (uint8_t)(s.env * 255)));
+      uint8_t sparks = (uint8_t)(clamp01(audioData.treble * sens) * L / 4);
+      for (uint8_t k = 0; k < sparks; k++) b[random16(L)] = z.col[1];
+      break;
+    }
+
+    case 65: {  // Onda do som: o volume vai correndo da direita pra esquerda
+      float lvl = clamp01(audioData.vol * sens);
+      uint8_t every = 1 + (255 - z.sx) / 40;
+      if (s.frame % every == 0) {
+        uint16_t n = min<uint16_t>(W, 64);
+        for (uint16_t x = 0; x + 1 < n; x++) s.colPeak[x] = s.colPeak[x + 1];
+        if (n) s.colPeak[n - 1] = lvl;
+      }
+      fill_solid(b, L, CRGB::Black);
+      float half = H / 2.0f;
+      for (uint16_t x = 0; x < W && x < 64; x++) {
+        float a = s.colPeak[x] * half;
+        for (uint16_t y = 0; y < H; y++) {
+          float d = fabsf(y - cy);
+          if (d < a || (a > 0.1f && d < 0.6f)) XY(x, y) = blend(z.col[0], z.col[1], (uint8_t)fminf(255, d / half * 255));
+        }
+      }
+      break;
+    }
+
+    case 66: {  // Quadrados do centro: quadrados crescem do meio com o volume
+      float lvl = clamp01(audioData.vol * sens);
+      if (newBeat(s)) lvl = fmaxf(lvl, 0.9f);
+      s.env = follow(s.env, lvl, z.sx);
+      float maxD = fmaxf(cx, cy) + 0.5f, r = s.env * (maxD + 0.5f);
+      for (uint16_t x = 0; x < W; x++)
+        for (uint16_t y = 0; y < H; y++) {
+          float d = fmaxf(fabsf(x - cx), fabsf(y - cy));
+          XY(x, y) = d < r ? blend3(z.col, (uint8_t)fminf(255, d / maxD * 255)) : CRGB::Black;
+        }
+      break;
+    }
+
+    case 67: {  // Chuva no som: gotas caem mais onde a frequência daquela coluna está forte
+      updSpec(0.75f);
+      uint8_t every = 1 + (255 - z.sx) / 45;
+      if (s.frame % every == 0) {
+        for (uint16_t x = 0; x < W; x++) {
+          for (uint16_t y = 0; y + 1 < H; y++) XY(x, y) = XY(x, y + 1);
+          float v = colLvl(x);
+          XY(x, H - 1) = (v > 0.1f && random8() < (uint8_t)(v * 230))
+                             ? hueCol((uint8_t)(x * 255 / max<uint16_t>(1, W)))
+                             : scaled(XY(x, H - 1), 70);
+        }
+      }
+      break;
+    }
+
     default:
       fill_solid(b, L, CRGB::Black);
   }
@@ -839,7 +1004,8 @@ void renderZone(uint8_t zi, CRGB* dest, uint16_t count) {
 
   // efeitos de painel: desenha em grade (colunas x linhas) e converte pra ordem da fita
   if (z.fx >= FIRST_PANEL_FX) {
-    uint16_t W = z.mw ? z.mw : count, H = count / W;
+    // zona normal (sem painel) = uma barra só: 1 coluna com todos os LEDs
+    uint16_t W = z.mw ? z.mw : 1, H = count / W;
     if (H == 0) { W = count; H = 1; }
     uint16_t L = W * H;
     if (!ensureBuf(zi, L)) return;
