@@ -59,9 +59,12 @@ struct AudioData {
   float vol;                // 0..1
   float bands[NUM_BANDS];   // 0..1
   float bass;
+  float mid;
   float treble;
-  uint32_t beatCount;
+  uint32_t beatCount;       // batidas do grave
   uint32_t lastBeatMs;
+  uint32_t hiBeatCount;     // batidas dos agudos (chimbal, prato)
+  uint32_t lastHiBeatMs;
   uint8_t domBand;
   float raw;                // nível bruto (antes do corte), pra medidor
 };

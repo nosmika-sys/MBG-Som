@@ -62,6 +62,10 @@ static void audioTask(void*) {
   float volPeak = 0.02f;
   float bandPeak = 0.02f;
   float bassAvg = 0.05f;
+  float trebleAvg = 0.05f;
+  float noise = 0.002f;
+  float bandPk[NUM_BANDS];
+  for (int b = 0; b < NUM_BANDS; b++) bandPk[b] = 0.002f;
   float bandsTmp[NUM_BANDS];
 
   for (;;) {
@@ -92,7 +96,13 @@ static void audioTask(void*) {
     float rms = sqrtf(sum / SAMPLES);
     audioData.raw = rms;
 
-    const float thr = audioCfg.squelch / 1000.0f;
+    // ---- ruído de fundo automático: desce rápido no silêncio, sobe bem devagar ----
+    if (rms < noise) noise += (rms - noise) * 0.05f;
+    else noise += (rms - noise) * 0.0004f;
+    if (audioCfg.agc && noise > volPeak * 0.3f) noise = volPeak * 0.3f;
+
+    float thr = audioCfg.squelch / 1000.0f;
+    if (audioCfg.agc) thr = fmaxf(thr * 0.25f, noise * 1.5f + 0.0004f);
     bool silent = rms < thr;
 
     fft.windowing(FFTWindow::Hamming, FFTDirection::Forward);
@@ -105,20 +115,33 @@ static void audioTask(void*) {
       int from = bandEdge[b], to = bandEdge[b + 1];
       for (int k = from; k < to; k++) acc += vReal[k];
       float amp = acc / (to - from) / (SAMPLES / 4.0f);
-      // agudos têm menos energia: compensa um pouco
-      amp *= 1.0f + b * 0.12f;
+      amp *= 1.0f + b * 0.12f;          // agudos têm menos energia: compensa um pouco
       bandsTmp[b] = silent ? 0 : amp;
       if (bandsTmp[b] > maxBand) maxBand = bandsTmp[b];
     }
 
     float vol;
     if (audioCfg.agc) {
-      volPeak = fmaxf(rms, volPeak * 0.997f);
-      if (volPeak < 0.004f) volPeak = 0.004f;
-      bandPeak = fmaxf(maxBand, bandPeak * 0.997f);
-      if (bandPeak < 0.004f) bandPeak = 0.004f;
-      vol = silent ? 0 : rms / volPeak;
-      for (int b = 0; b < NUM_BANDS; b++) bandsTmp[b] /= bandPeak;
+      // ---- ajuste automático: o pico sobe na hora e desce em ~3 s ----
+      // assim o efeito responde igual com o som baixo ou alto
+      const float REL = 0.992f;
+      volPeak = rms > volPeak ? volPeak + (rms - volPeak) * 0.5f : volPeak * REL;
+      if (volPeak < noise * 2.5f) volPeak = noise * 2.5f;
+      if (volPeak < 0.0015f) volPeak = 0.0015f;
+      bandPeak = maxBand > bandPeak ? bandPeak + (maxBand - bandPeak) * 0.5f : bandPeak * REL;
+      if (bandPeak < 0.0015f) bandPeak = 0.0015f;
+      float v = silent ? 0 : rms / volPeak;
+      vol = (v - 0.12f) / 0.88f;        // um pouco de expansão: partes calmas ficam mais baixas
+      for (int b = 0; b < NUM_BANDS; b++) {
+        // cada faixa tem o seu próprio ajuste (agudos respondem tanto quanto graves),
+        // com piso em 20% da faixa mais forte pra não inflar ruído
+        float pk = bandPk[b];
+        pk = bandsTmp[b] > pk ? pk + (bandsTmp[b] - pk) * 0.5f : pk * REL;
+        bandPk[b] = pk;
+        float ref = fmaxf(pk, bandPeak * 0.2f);
+        float n = bandsTmp[b] / ref;
+        bandsTmp[b] = (n - 0.1f) / 0.9f;
+      }
     } else {
       vol = silent ? 0 : rms * 3.0f;
       for (int b = 0; b < NUM_BANDS; b++) bandsTmp[b] *= 4.0f;
@@ -127,25 +150,34 @@ static void audioTask(void*) {
     uint8_t dom = 0;
     float domV = 0;
     for (int b = 0; b < NUM_BANDS; b++) {
-      float v = fminf(bandsTmp[b], 1.0f);
+      float v = fminf(fmaxf(bandsTmp[b], 0.0f), 1.0f);
       audioData.bands[b] = v;
       if (v > domV) { domV = v; dom = b; }
     }
-    audioData.vol = fminf(vol, 1.0f);
+    audioData.vol = fminf(fmaxf(vol, 0.0f), 1.0f);
     if (domV > 0.05f) audioData.domBand = dom;
 
     float bass = (audioData.bands[0] + audioData.bands[1] + audioData.bands[2]) / 3.0f;
+    float mid = 0;
+    for (int b = 4; b < 10; b++) mid += audioData.bands[b];
+    mid /= 6;
     float treble = 0;
     for (int b = 10; b < NUM_BANDS; b++) treble += audioData.bands[b];
     treble /= (NUM_BANDS - 10);
     audioData.bass = bass;
+    audioData.mid = mid;
     audioData.treble = treble;
 
-    bassAvg = bassAvg * 0.95f + bass * 0.05f;
     uint32_t now = millis();
+    bassAvg = bassAvg * 0.95f + bass * 0.05f;
     if (bass > bassAvg * 1.45f && bass > 0.18f && now - audioData.lastBeatMs > 140) {
       audioData.lastBeatMs = now;
       audioData.beatCount++;
+    }
+    trebleAvg = trebleAvg * 0.93f + treble * 0.07f;
+    if (treble > trebleAvg * 1.4f && treble > 0.22f && now - audioData.lastHiBeatMs > 80) {
+      audioData.lastHiBeatMs = now;
+      audioData.hiBeatCount++;
     }
     // garante tempo livre pro núcleo 0 (Wi-Fi e watchdog)
     vTaskDelay(1);

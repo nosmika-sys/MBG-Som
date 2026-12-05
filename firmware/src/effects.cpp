@@ -97,6 +97,15 @@ const EffectInfo EFFECTS[] = {
   {"VU bolinha quicando",   true,  2, "Queda",      "Sensibilidade",     C_MBR},  // 75
   {"VU suave",              true,  2, "Queda",      "Sensibilidade",     C_MBR},  // 76
   {"VU cometa",             true,  2, "Rastro",     "Sensibilidade",     C_MBR},  // 77
+  // ---- barras que respondem aos agudos ----
+  {"VU agudos",             true,  3, "Queda",      "Sensibilidade",     C_MBR},  // 78
+  {"VU 3 faixas",           true,  3, "Queda",      "Sensibilidade",     C_MBR},  // 79
+  {"Faíscas nos agudos",    true,  2, "Apagar",     "Sensibilidade",     C_MBR},  // 80
+  {"Flash nos agudos",      true,  2, "Queda",      "Sensibilidade",     C_MBR},  // 81
+  {"Cometa nos agudos",     true,  2, "Velocidade", "Sensibilidade",     C_MBR},  // 82
+  {"Grave com brilho agudo",true,  2, "Queda",      "Sensibilidade",     C_MBR},  // 83
+  {"Agudos do centro",      true,  2, "Queda",      "Sensibilidade",     C_MBR},  // 84
+  {"Batida grave e aguda",  true,  2, "Queda",      "Sensibilidade",     C_MBR},  // 85
 };
 static const uint8_t FIRST_PANEL_FX = 50;
 static const uint8_t LAST_PANEL_FX = 67;   // 50..67 são efeitos de grade; do 68 em diante voltam a ser de fita
@@ -114,6 +123,7 @@ struct ZoneState {
   float peak;
   float spec[NUM_BANDS];
   uint32_t beatSeen;
+  uint32_t hiSeen;
   float ripple[6];
   uint8_t rippleHue[6];
   float comet[4];
@@ -143,6 +153,7 @@ void resetZoneState(uint8_t zi) {
   for (int i = 0; i < 6; i++) s.ripple[i] = -1;
   for (int i = 0; i < 4; i++) s.comet[i] = -1;
   s.beatSeen = audioData.beatCount;
+  s.hiSeen = audioData.hiBeatCount;
   s.frame = 0;
   s.t0 = 0;
   for (int i = 0; i < 4; i++) { s.ballH[i] = 0; s.ballV[i] = 0; s.ballT[i] = 0; }
@@ -178,6 +189,14 @@ static inline float follow(float env, float target, uint8_t sx) {
   float decay = 0.80f + (sx / 255.0f) * 0.18f;
   float d = env * decay;
   return target > d ? target : d;
+}
+
+static bool newHiBeat(ZoneState& s) {   // batida dos agudos (chimbal, prato)
+  if (audioData.hiBeatCount != s.hiSeen) {
+    s.hiSeen = audioData.hiBeatCount;
+    return true;
+  }
+  return false;
 }
 
 static bool newBeat(ZoneState& s) {
@@ -857,6 +876,103 @@ static void draw(uint8_t zi, uint16_t L) {
         b[p] = z.col[1];
         if (p > 0) b[p - 1] = blend(b[p - 1], z.col[0], 160);
       }
+      break;
+    }
+
+    // ================= barras que respondem aos agudos =================
+    case 78: {  // VU agudos: a barra sobe com os agudos
+      float lvl = clamp01(audioData.treble * sens);
+      s.env = follow(s.env, lvl, z.sx);
+      s.peak = fmaxf(s.env, s.peak - 0.5f * dt);
+      fill_solid(b, L, CRGB::Black);
+      uint16_t n = (uint16_t)(s.env * L + 0.5f);
+      for (uint16_t i = 0; i < n && i < L; i++) b[i] = blend3(z.col, i * 255 / max<uint16_t>(1, L - 1));
+      int p = (int)(s.peak * (L - 1) + 0.5f);
+      if (s.peak > 0.03f && p < L) b[p] = CRGB::White;
+      break;
+    }
+
+    case 79: {  // VU 3 faixas: embaixo o grave, no meio os médios, em cima os agudos
+      float lv[3] = {clamp01(audioData.bass * sens), clamp01(audioData.mid * sens), clamp01(audioData.treble * sens)};
+      float* e[3] = {&s.env, &s.peak, &s.pos};
+      fill_solid(b, L, CRGB::Black);
+      uint16_t part = L / 3;
+      for (int k = 0; k < 3; k++) {
+        *e[k] = follow(*e[k], lv[k], z.sx);
+        uint16_t start = k * part, len = (k == 2) ? (L - 2 * part) : part;
+        uint16_t n = (uint16_t)(*e[k] * len + 0.5f);
+        for (uint16_t i = 0; i < n && i < len; i++) b[start + i] = scaled(z.col[k], 140 + i * 115 / max<uint16_t>(1, len));
+      }
+      break;
+    }
+
+    case 80: {  // Faíscas nos agudos: cada chimbal solta faíscas, o grave dá um brilho de fundo
+      fadeToBlackBy(b, L, 30 + z.sx / 3);
+      float bl = clamp01(audioData.bass * sens);
+      CRGB bg = scaled(z.col[1], (uint8_t)(bl * 60));
+      for (uint16_t i = 0; i < L; i++) b[i] |= bg;
+      float tl = clamp01(audioData.treble * sens);
+      uint16_t n = (uint16_t)(tl * tl * L / 5);
+      if (newHiBeat(s)) n += 2 + L / 12;
+      for (uint16_t k = 0; k < n; k++) b[random16(L)] = z.col[0];
+      break;
+    }
+
+    case 81: {  // Flash nos agudos: a barra pisca a cada chimbal
+      if (newHiBeat(s)) s.env = 1.0f;
+      else s.env *= 0.70f + (z.sx / 255.0f) * 0.25f;
+      CRGB c = blend(z.col[1], z.col[0], (uint8_t)(s.env * 255));
+      fill_solid(b, L, scaled(c, (uint8_t)(s.env * 255)));
+      break;
+    }
+
+    case 82: {  // Cometa nos agudos: cada chimbal dispara um cometa barra acima
+      fadeToBlackBy(b, L, 70);
+      if (newHiBeat(s)) {
+        for (int k = 0; k < 6; k++) if (s.ripple[k] < 0) { s.ripple[k] = 0; break; }
+      }
+      float spd = (0.6f + z.sx / 128.0f) * L;     // LEDs por segundo
+      for (int k = 0; k < 6; k++) {
+        if (s.ripple[k] < 0) continue;
+        s.ripple[k] += spd * dt;
+        int p = (int)s.ripple[k];
+        if (p >= L) { s.ripple[k] = -1; continue; }
+        b[p] = z.col[k & 1];
+      }
+      break;
+    }
+
+    case 83: {  // Grave com brilho agudo: a altura é o grave, os agudos clareiam a barra
+      float bl = clamp01(audioData.bass * sens), tl = clamp01(audioData.treble * sens);
+      s.env = follow(s.env, bl, z.sx);
+      s.peak = follow(s.peak, tl, 60);
+      fill_solid(b, L, CRGB::Black);
+      uint16_t n = (uint16_t)(s.env * L + 0.5f);
+      CRGB c = blend(z.col[0], z.col[1], (uint8_t)(s.peak * 255));
+      uint8_t w = (uint8_t)(s.peak * 80);
+      c += CRGB(w, w, w);
+      for (uint16_t i = 0; i < n && i < L; i++) b[i] = c;
+      break;
+    }
+
+    case 84: {  // Agudos do centro: abre do meio pras pontas com os agudos
+      float lvl = clamp01(audioData.treble * sens);
+      s.env = follow(s.env, lvl, z.sx);
+      fill_solid(b, L, CRGB::Black);
+      float c = L / 2.0f;
+      for (uint16_t i = 0; i < L; i++) {
+        float d = fabsf(i + 0.5f - c) / c;
+        if (d <= s.env) b[i] = blend(z.col[0], z.col[1], (uint8_t)(d * 255));
+      }
+      break;
+    }
+
+    case 85: {  // Batida grave e aguda: grave acende a metade de baixo, agudo a de cima
+      if (newBeat(s)) s.env = 1.0f; else s.env *= 0.82f + (z.sx / 255.0f) * 0.15f;
+      if (newHiBeat(s)) s.peak = 1.0f; else s.peak *= 0.75f + (z.sx / 255.0f) * 0.2f;
+      uint16_t half = L / 2;
+      fill_solid(b, half, scaled(z.col[0], (uint8_t)(s.env * 255)));
+      fill_solid(b + half, L - half, scaled(z.col[1], (uint8_t)(s.peak * 255)));
       break;
     }
 

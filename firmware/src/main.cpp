@@ -171,6 +171,7 @@ static void configToJson(JsonDocument& doc) {
   a["gain"] = audioCfg.gain;
   a["squelch"] = audioCfg.squelch;
   a["agc"] = audioCfg.agc;
+  a["v"] = 2;
 
   JsonObject w = doc["wifi"].to<JsonObject>();
   w["apName"] = wifiCfg.apName;
@@ -268,7 +269,11 @@ static void markDirty() {
 
 static void loadAll() {
   JsonDocument c;
-  if (readJsonFile("/config.json", c)) configFromJson(c);
+  if (readJsonFile("/config.json", c)) {
+    configFromJson(c);
+    // configuração antiga: liga o ajuste automático do microfone (novo AGC)
+    if (!c["audio"]["v"].is<int>()) audioCfg.agc = true;
+  }
   JsonDocument s;
   if (readJsonFile("/state.json", s)) {
     if (s["on"].is<bool>()) powerOn = s["on"].as<bool>();
