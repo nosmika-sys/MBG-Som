@@ -137,6 +137,13 @@ fun ZoneEditor(z: Zone, s: UiState, vm: WledViewModel, onBack: () -> Unit) {
             }
 
             Section("Painel (matriz)") {
+              if (!s.panelSupported) {
+                Text(
+                    "O controlador está com o firmware ${s.info?.fw ?: ""}, que não tem o modo Painel. " +
+                        "Atualize o controlador (faixa no topo ou Config) para usar.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+              } else {
                 val maxCols = minOf(64, maxOf(1, z.count))
                 SwitchRow("É um painel (várias tiras lado a lado)", z.mw > 0) { on ->
                     vm.zonePanel(z.id, if (on) minOf(6, maxCols) else 0)
@@ -158,6 +165,7 @@ fun ZoneEditor(z: Zone, s: UiState, vm: WledViewModel, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+            }
             }
 
             Section("Nome e tamanho") {

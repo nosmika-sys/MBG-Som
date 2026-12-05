@@ -97,6 +97,7 @@ data class UiState(
     val appLatest: String = "",
     val appDownloading: Boolean = false,
     val appProgress: Float = 0f,
+    val panelSupported: Boolean = true,
 ) {
     val appUpdateAvailable: Boolean
         get() = appLatest.isNotBlank() && AppUpdater.build(appLatest) > AppUpdater.build(appVersion)

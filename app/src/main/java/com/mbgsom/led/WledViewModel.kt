@@ -101,6 +101,7 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
                     on = st.optBoolean("on", false),
                     bri = st.optInt("bri", 128),
                     zones = Parse.zones(st),
+                panelSupported = st.optJSONArray("zones")?.optJSONObject(0)?.has("mw") == true,
                     effects = effects,
                     scenes = scenes,
                     config = cfg,
@@ -132,6 +133,7 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
                 on = st.optBoolean("on", it.on),
                 bri = st.optInt("bri", it.bri),
                 zones = Parse.zones(st),
+                panelSupported = st.optJSONArray("zones")?.optJSONObject(0)?.has("mw") == true,
             )
         }
     }
@@ -449,16 +451,30 @@ class WledViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             _state.update { it.copy(updating = true, updateProgress = 0f) }
-            val ok = try {
-                api.uploadFirmware(data) { p -> _state.update { it.copy(updateProgress = p) } }
-            } catch (e: Exception) {
-                false
+            var ok = false
+            var why = ""
+            for (attempt in 1..3) {
+                try {
+                    ok = api.uploadFirmware(data) { p -> _state.update { it.copy(updateProgress = p) } }
+                    if (!ok) why = "o controlador recusou o arquivo"
+                } catch (e: Exception) {
+                    why = when (e) {
+                        is java.net.SocketTimeoutException -> "demorou demais"
+                        is java.net.ConnectException -> "não conectou"
+                        else -> "a conexão caiu"
+                    }
+                }
+                if (ok) break
+                if (attempt < 3) {
+                    _state.update { it.copy(updateProgress = 0f, message = "Falhou ($why). Tentando de novo… ($attempt/3)") }
+                    delay(4000)
+                }
             }
             _state.update {
                 it.copy(
                     updating = false,
                     connected = if (ok) false else it.connected,
-                    message = if (ok) "Firmware atualizado! Reiniciando o controlador…" else "A atualização falhou. Tente de novo perto do controlador.",
+                    message = if (ok) "Firmware atualizado! Reiniciando o controlador…" else "A atualização falhou ($why). Conecte o celular direto na rede MBG-Som-LED, troque o IP para 4.3.2.1 e tente de novo.",
                 )
             }
             if (ok) {
