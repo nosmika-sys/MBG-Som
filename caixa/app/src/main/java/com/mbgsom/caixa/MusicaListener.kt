@@ -116,9 +116,28 @@ class MusicaListener : NotificationListenerService() {
                 val txt = c.inputStream.bufferedReader().use { it.readText() }
                 c.disconnect()
                 val r = JSONObject(txt).optJSONArray("results")
-                if (r == null || r.length() == 0) "" else r.getJSONObject(0).optString("primaryGenreName", "")
+                if (r == null || r.length() == 0) return@withContext ""
+                val musica = r.getJSONObject(0)
+                val doSom = musica.optString("primaryGenreName", "")
+                // o genero principal do ARTISTA vale mais que o da musica
+                // (ex.: Dax e rap, mesmo numa musica marcada como Country)
+                val idArtista = musica.optLong("artistId", 0L)
+                if (idArtista == 0L) return@withContext doSom
+                generoArtista[idArtista]?.let { return@withContext it.ifBlank { doSom } }
+                val doArtista = try {
+                    val c2 = URL("https://itunes.apple.com/lookup?id=$idArtista&country=BR").openConnection() as HttpURLConnection
+                    c2.connectTimeout = 5000; c2.readTimeout = 5000
+                    val t2 = c2.inputStream.bufferedReader().use { it.readText() }
+                    c2.disconnect()
+                    val r2 = JSONObject(t2).optJSONArray("results")
+                    if (r2 == null || r2.length() == 0) "" else r2.getJSONObject(0).optString("primaryGenreName", "")
+                } catch (_: Exception) { "" }
+                generoArtista[idArtista] = doArtista
+                doArtista.ifBlank { doSom }
             } catch (_: Exception) { "" }
         }
+
+        private val generoArtista = HashMap<Long, String>()
 
         fun acessoLiberado(ctx: Context): Boolean {
             val lista = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners") ?: return false
