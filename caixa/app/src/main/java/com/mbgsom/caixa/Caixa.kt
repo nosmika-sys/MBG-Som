@@ -52,6 +52,8 @@ data class Estado(
     val clima: Int = 0,
     val bpm: Int = 0,
     val genero: String = "",
+    val acess: String = "auto",          // escolhido no app (auto = pelo genero)
+    val acessAtual: String = "nenhum",   // o que esta na tela agora
 )
 
 enum class Conexao { DESCONECTADO, PROCURANDO, CONECTANDO, CONECTADO }
@@ -254,6 +256,8 @@ object Caixa {
                 "EXPR" -> e.copy(expressao = resto())
                 "CLIMA" -> e.copy(clima = i(1), bpm = i(2))
                 "GENERO" -> e.copy(genero = resto())
+                "ACESS" -> e.copy(acess = resto())
+                "ACESSATUAL" -> e.copy(acessAtual = resto())
                 else -> e
             }
         }

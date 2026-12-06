@@ -1,5 +1,5 @@
 // =============================================================
-//  MBG Som - Caixinha com mascote  |  ETAPA 5: olhos + faixa + clima + BLE para o app
+//  MBG Som - Caixinha com mascote  |  ETAPA 5b: olhos + faixa + clima + BLE + acessorios por genero
 //  Placa: ESP32-S3 JC3248W535 (tela 3,5" AXS15231B, QSPI)
 //
 //  Biblioteca: "GFX Library for Arduino" (moononournation)
@@ -12,6 +12,7 @@
 //
 //  Teste pelo Monitor Serial (115200, Nova linha):
 //    normal | feliz | bravo | triste | surpreso | dormir | piscar | cor R G B
+//    acess bone | acess cowboy | acess auto | genero Sertanejo ...
 //    Qualquer outro texto vai pro DevKit: VOL 40 | PLAY | PAUSE | NEXT | PREV | GET ...
 // =============================================================
 #include <Arduino_GFX_Library.h>
@@ -20,6 +21,7 @@
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLE2902.h>
+#include <mutex>
 
 // ---------- Pinos da placa ----------
 #define PIN_BL        1
@@ -50,12 +52,22 @@ Preferences cfg;
 BLECharacteristic *bleTx = nullptr;
 volatile bool appConectado = false;
 bool appEraConectado = false;
-portMUX_TYPE muxApp = portMUX_INITIALIZER_UNLOCKED;
+std::mutex muxApp;                            // protege a fila (String usa memoria: nada de portMUX)
 String filaApp;                               // linhas que chegaram do app (processadas no loop)
 
 // genero vindo do app (o app descobre pela internet do celular)
 String genero;
 int climaGenero = -1;                         // -1 = sem genero -> usa o clima pelo som
+
+// ---------- Acessorios (pelo genero da musica, ou fixo pelo app) ----------
+enum Acessorio { A_NENHUM, A_BONE, A_COWBOY, A_GAUCHO, A_COURO, A_PANAMA, A_BOINA, A_RASTA,
+                 A_FONES, A_OCULOS, A_AUREOLA, A_CHIFRES, A_CORACOES, A_ESTRELAS, A_TOTAL };
+const char *NOME_ACESS[] = {"nenhum", "bone", "cowboy", "gaucho", "couro", "panama", "boina", "rasta",
+                            "fones", "oculos", "aureola", "chifres", "coracoes", "estrelas"};
+int acessFixo = -1;            // -1 = automatico (pelo genero); senao o acessorio escolhido no app
+int acessGenero = A_NENHUM;    // o que o genero atual pede
+int acessAtual() { return acessFixo >= 0 ? acessFixo : acessGenero; }
+bool temChapeu(int a) { return a == A_BONE || a == A_COWBOY || a == A_GAUCHO || a == A_COURO || a == A_PANAMA || a == A_BOINA || a == A_RASTA || a == A_AUREOLA || a == A_CHIFRES; }
 
 // ---------- Estado vindo do DevKit ----------
 bool linkOk = false, btConectado = false, tocando = false;
@@ -79,7 +91,7 @@ const int W = 480, H = 320;
 const int FAIXA_Y = 252, FAIXA_H = H - FAIXA_Y;
 const int BTN_W = 56, BTN_X0 = W - 3 * BTN_W - 8;    // 3 botoes na direita
 const int TXT_X = 14, TXT_W = BTN_X0 - TXT_X - 10;
-uint16_t corOlho, corTexto, corTexto2, corBotao, corFaixa;
+uint16_t corOlho, corOlhoAgora, corTexto, corTexto2, corBotao, corFaixa;
 
 // ---------- Mascote ----------
 const int OLHO_L = 110, OLHO_A = 130, OLHO_RAIO = 28, OLHO_DIST = 150;
@@ -90,7 +102,7 @@ unsigned long exprAte = 0;
 float olharX = 0, olharY = 0, alvoX = 0, alvoY = 0;
 float escala = 1, alvoEscala = 1, abertura = 1;
 float feliz = 0, bravo = 0, triste = 0;
-float centroY = H / 2, pulo = 0;
+float centroY = H / 2, pulo = 0, tamAcess = 1.0f;
 unsigned long proxPiscada = 0, proxOlhada = 0, ultimaAtividade = 0;
 int fasePiscada = 0;
 const float velPiscada = 0.35f;
@@ -149,16 +161,17 @@ void acordar() {
 }
 
 void desenharOlho(int lado) {
-  float w = OLHO_L * escala;
-  float h = OLHO_A * escala * max(abertura, 0.06f);
-  float cx = W / 2 + lado * OLHO_DIST / 2 + olharX;
+  float esc = escala * tamAcess;
+  float w = OLHO_L * esc;
+  float h = OLHO_A * esc * max(abertura, 0.06f);
+  float cx = W / 2 + lado * OLHO_DIST * tamAcess / 2 + olharX;
   float cy = centroY + olharY - pulo;
   int x = cx - w / 2, y = cy - h / 2;
-  int r = min((int)(OLHO_RAIO * escala), (int)(h / 2));
-  tela->fillRoundRect(x, y, w, h, r, corOlho);
+  int r = min((int)(OLHO_RAIO * esc), (int)(h / 2));
+  tela->fillRoundRect(x, y, w, h, r, corOlhoAgora);
 
   if (feliz > 0.02) {
-    float hh = OLHO_A * escala;
+    float hh = OLHO_A * esc;
     tela->fillEllipse(cx, cy + h / 2 + hh * 0.35 - feliz * hh * 0.35, w * 0.75, hh * 0.6 * feliz + 1, RGB565_BLACK);
   }
   if (bravo > 0.02) {
@@ -242,7 +255,11 @@ void atualizarAnimacao() {
 
   // faixa aparece com o celular conectado (e o mascote acordado)
   faixaVisivel = btConectado && expr != DORMINDO;
-  centroY = suave(centroY, faixaVisivel ? 122 : H / 2, 0.15);
+  float baseY = faixaVisivel ? 122 : H / 2;
+  if (temChapeu(acessAtual()) && expr != DORMINDO) baseY += 18;      // abre espaco pro chapeu
+  centroY = suave(centroY, baseY, 0.15);
+  float alvoTam = (temChapeu(acessAtual()) && expr != DORMINDO) ? 0.86f : 1.0f;
+  tamAcess = suave(tamAcess, alvoTam, 0.15);
 }
 
 // ---------- Faixa da musica ----------
@@ -308,10 +325,228 @@ void desenharFaixa() {
   }
 }
 
+
+// ---------- Acessorios: desenhados em volta dos olhos (se mexem junto) ----------
+uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) { return tela->color565(r, g, b); }
+
+void estrela(int x, int y, int r, uint16_t c) {           // estrela de 5 pontas simples
+  for (int i = 0; i < 5; i++) {
+    float a1 = -PI / 2 + i * 2 * PI / 5, a2 = a1 + 2 * PI / 5;
+    tela->fillTriangle(x, y, x + cosf(a1) * r, y + sinf(a1) * r, x + cosf(a1 + PI / 5) * r * 0.45f, y + sinf(a1 + PI / 5) * r * 0.45f, c);
+    tela->fillTriangle(x, y, x + cosf(a2) * r, y + sinf(a2) * r, x + cosf(a2 - PI / 5) * r * 0.45f, y + sinf(a2 - PI / 5) * r * 0.45f, c);
+  }
+}
+void coracao(int x, int y, int r, uint16_t c) {
+  tela->fillCircle(x - r / 2, y, r / 2 + 1, c);
+  tela->fillCircle(x + r / 2, y, r / 2 + 1, c);
+  tela->fillTriangle(x - r, y + 2, x + r, y + 2, x, y + r + 4, c);
+}
+void brilho4(int x, int y, int r, uint16_t c) {           // brilho de 4 pontas
+  tela->fillTriangle(x - r, y, x + r, y, x, y - r * 0.25f, c);
+  tela->fillTriangle(x - r, y, x + r, y, x, y + r * 0.25f, c);
+  tela->fillTriangle(x, y - r, x, y + r, x - r * 0.25f, y, c);
+  tela->fillTriangle(x, y - r, x, y + r, x + r * 0.25f, y, c);
+}
+void linhaGrossa(int x0, int y0, int x1, int y1, int g, uint16_t c) {
+  for (int i = -g / 2; i <= g / 2; i++) { tela->drawLine(x0 + i, y0, x1 + i, y1, c); tela->drawLine(x0, y0 + i, x1, y1 + i, c); }
+}
+void corrente(int hx, int yb, uint16_t c) {               // corrente de ouro embaixo dos olhos
+  for (int i = -7; i <= 7; i++) {
+    float t = i / 7.0f;
+    int x = hx + t * 150, y = yb + (1 - t * t) * 28;
+    tela->fillCircle(x, y, 5, c);
+    tela->fillCircle(x, y, 2, RGB565_BLACK);
+  }
+  tela->fillRoundRect(hx - 12, yb + 30, 24, 28, 5, c);     // pingente
+}
+
+// referencia: centro da cabeca (hx) e topo dos olhos (y0), ja com pulo e olhar
+void posCabeca(int &hx, int &y0, int &yb, float &s) {
+  s = escala * tamAcess;
+  hx = W / 2 + olharX;
+  float cy = centroY + olharY - pulo;
+  y0 = cy - OLHO_A * s / 2;                                // topo dos olhos (sem piscar)
+  yb = cy + OLHO_A * s / 2;                                // base dos olhos
+}
+
+// partes que ficam ATRAS dos olhos
+void acessorioAtras(int a) {
+  int hx, y0, yb; float s;  posCabeca(hx, y0, yb, s);
+  if (a == A_COURO) {                                      // chapeu de couro nordestino (meia-lua com estrelas)
+    uint16_t couro = rgb(150, 90, 40), escuro = rgb(95, 55, 25);
+    tela->fillEllipse(hx, y0 - 8, 175 * s, 80 * s, couro);
+    tela->fillEllipse(hx, y0 + 40 * s, 165 * s, 62 * s, RGB565_BLACK);   // recorta a meia-lua
+    for (int i = -1; i <= 1; i++) estrela(hx + i * 70 * s, y0 - 52 * s + abs(i) * 14 * s, 13 * s, rgb(255, 210, 60));
+    tela->drawFastHLine(hx - 150 * s, y0 - 22 * s, 300 * s, escuro);
+  }
+  if (a == A_FONES) {                                      // arco dos fones passa por tras
+    uint16_t cinza = rgb(90, 90, 100);
+    float cy = (y0 + yb) / 2;
+    for (int r = 0; r < 9; r++) tela->drawEllipse(hx, cy, 175 * s + r, 125 * s + r, cinza);
+    tela->fillRect(hx - 200 * s, cy, 400 * s, 140 * s, RGB565_BLACK);  // so a metade de cima do arco
+  }
+}
+
+// partes que ficam NA FRENTE dos olhos
+void acessorioFrente(int a) {
+  int hx, y0, yb; float s;  posCabeca(hx, y0, yb, s);
+  unsigned long t = millis();
+  switch (a) {
+    case A_BONE: {                                         // bone de aba reta, meio de lado (rap)
+      uint16_t c = rgb(200, 30, 40), aba = rgb(25, 25, 30);
+      tela->fillRoundRect(hx - 120 * s, y0 - 62 * s, 240 * s, 82 * s, 40 * s, c);
+      tela->fillRect(hx - 120 * s, y0 - 10 * s, 240 * s, 22 * s, c);
+      tela->fillRoundRect(hx + 40 * s, y0 + 4 * s, 170 * s, 20 * s, 8 * s, aba);   // aba virada pro lado
+      tela->fillCircle(hx, y0 - 62 * s, 7 * s, aba);
+      tela->drawFastVLine(hx, y0 - 58 * s, 60 * s, rgb(150, 20, 30));
+      corrente(hx, yb + 4, rgb(240, 190, 40));
+      break;
+    }
+    case A_COWBOY: {                                       // chapeu de cowboy (sertanejo / country)
+      uint16_t c = rgb(170, 110, 55), faixa = rgb(90, 55, 25);
+      tela->fillEllipse(hx, y0 + 6 * s, 200 * s, 24 * s, c);                       // aba
+      tela->fillEllipse(hx - 185 * s, y0 - 6 * s, 30 * s, 20 * s, c);              // aba virada pra cima
+      tela->fillEllipse(hx + 185 * s, y0 - 6 * s, 30 * s, 20 * s, c);
+      tela->fillRoundRect(hx - 85 * s, y0 - 78 * s, 170 * s, 86 * s, 34 * s, c);   // copa
+      tela->fillTriangle(hx - 25 * s, y0 - 80 * s, hx + 25 * s, y0 - 80 * s, hx, y0 - 58 * s, faixa); // amassado
+      tela->fillRect(hx - 85 * s, y0 - 12 * s, 170 * s, 12 * s, faixa);            // faixa
+      // fivela dourada embaixo dos olhos
+      uint16_t ouro = rgb(240, 190, 40);
+      tela->fillRoundRect(hx - 34 * s, yb + 18, 68 * s, 40 * s, 8, ouro);
+      tela->fillRoundRect(hx - 22 * s, yb + 26, 44 * s, 24 * s, 5, rgb(120, 80, 20));
+      estrela(hx, yb + 38, 9 * s, ouro);
+      break;
+    }
+    case A_GAUCHO: {                                       // chapeu gaucho de aba larga + barbicacho + cuia
+      uint16_t c = rgb(30, 30, 35), faixa = rgb(150, 150, 160);
+      linhaGrossa(hx - 160 * s, y0 + 10 * s, hx, yb + 26, 2, rgb(120, 90, 60));    // barbicacho
+      linhaGrossa(hx + 160 * s, y0 + 10 * s, hx, yb + 26, 2, rgb(120, 90, 60));
+      tela->fillEllipse(hx, y0 + 6 * s, 210 * s, 18 * s, c);                       // aba reta e larga
+      tela->fillRoundRect(hx - 78 * s, y0 - 44 * s, 156 * s, 52 * s, 10 * s, c);   // copa baixa e reta
+      tela->fillRect(hx - 78 * s, y0 - 6 * s, 156 * s, 9 * s, faixa);
+      // cuia de chimarrao do lado
+      int cx = W - 42, cy = faixaVisivel ? 205 : 245;
+      tela->fillCircle(cx, cy, 30, rgb(120, 75, 35));
+      tela->fillRect(cx - 30, cy - 34, 60, 22, RGB565_BLACK);
+      tela->fillEllipse(cx, cy - 12, 26, 9, rgb(60, 140, 50));                     // erva
+      linhaGrossa(cx + 6, cy - 12, cx + 26, cy - 62, 3, rgb(200, 200, 210));       // bomba
+      tela->fillRoundRect(cx + 20, cy - 70, 12, 10, 3, rgb(200, 200, 210));
+      break;
+    }
+    case A_PANAMA: {                                       // chapeu panama (samba / pagode)
+      uint16_t c = rgb(235, 225, 195), faixa = rgb(25, 25, 30);
+      tela->fillEllipse(hx + 6 * s, y0 + 4 * s, 160 * s, 16 * s, c);
+      tela->fillRoundRect(hx - 70 * s, y0 - 58 * s, 150 * s, 64 * s, 24 * s, c);
+      tela->fillTriangle(hx - 15 * s, y0 - 60 * s, hx + 30 * s, y0 - 60 * s, hx + 8 * s, y0 - 44 * s, rgb(200, 190, 160));
+      tela->fillRect(hx - 70 * s, y0 - 16 * s, 150 * s, 12 * s, faixa);
+      break;
+    }
+    case A_BOINA: {                                        // boina (MPB / bossa / jazz)
+      uint16_t c = rgb(120, 25, 35);
+      tela->fillEllipse(hx - 20 * s, y0 - 10 * s, 130 * s, 36 * s, c);
+      tela->fillRect(hx - 24 * s, y0 - 56 * s, 7 * s, 12 * s, c);
+      break;
+    }
+    case A_RASTA: {                                        // gorro rasta (reggae)
+      tela->fillRoundRect(hx - 120 * s, y0 - 74 * s, 240 * s, 92 * s, 44 * s, rgb(0, 150, 60));
+      tela->fillRect(hx - 118 * s, y0 - 30 * s, 236 * s, 16 * s, rgb(250, 210, 0));
+      tela->fillRoundRect(hx - 122 * s, y0 - 12 * s, 244 * s, 24 * s, 8 * s, rgb(210, 30, 30));
+      break;
+    }
+    case A_FONES: {                                        // conchas dos fones (eletronica)
+      float cy = (y0 + yb) / 2;
+      uint16_t c = rgb(35, 35, 45), luz = corOlhoAgora;
+      tela->fillRoundRect(hx - 200 * s, cy - 45 * s, 42 * s, 90 * s, 14 * s, c);
+      tela->fillRoundRect(hx + 158 * s, cy - 45 * s, 42 * s, 90 * s, 14 * s, c);
+      tela->fillRoundRect(hx - 194 * s, cy - 30 * s, 8 * s, 60 * s, 4, luz);
+      tela->fillRoundRect(hx + 186 * s, cy - 30 * s, 8 * s, 60 * s, 4, luz);
+      break;
+    }
+    case A_OCULOS: {                                       // oculos de sol + corrente (funk)
+      uint16_t ouro = rgb(240, 190, 40);
+      float esc = escala * tamAcess;
+      for (int lado = -1; lado <= 1; lado += 2) {
+        int cx = W / 2 + lado * OLHO_DIST * tamAcess / 2 + olharX;
+        int w = OLHO_L * esc + 26, h = OLHO_A * esc * 0.62f;
+        int cy = (y0 + yb) / 2 - 6;
+        for (int k = 0; k < 6; k++) tela->drawRoundRect(cx - w / 2 - k, cy - h / 2 - k, w + 2 * k, h + 2 * k, 18, ouro);
+        linhaGrossa(cx - w / 4, cy - h / 3, cx - w / 8, cy - h / 6, 2, RGB565_WHITE);   // reflexo
+      }
+      tela->fillRect(W / 2 + olharX - 20, (y0 + yb) / 2 - 20, 40, 6, ouro);           // ponte
+      corrente(hx, yb + 4, ouro);
+      break;
+    }
+    case A_AUREOLA: {                                      // aureola (gospel)
+      uint16_t c = rgb(255, 225, 90);
+      int yy = y0 - 40 * s + sinf(t * 0.003f) * 4;
+      for (int k = 0; k < 6; k++) tela->drawEllipse(hx, yy, 95 * s - k, 20 * s - k / 2, c);
+      break;
+    }
+    case A_CHIFRES: {                                      // chifrinhos (rock / metal)
+      uint16_t c = rgb(220, 30, 30);
+      tela->fillTriangle(hx - 120 * s, y0 + 4 * s, hx - 70 * s, y0 + 4 * s, hx - 135 * s, y0 - 60 * s, c);
+      tela->fillTriangle(hx + 120 * s, y0 + 4 * s, hx + 70 * s, y0 + 4 * s, hx + 135 * s, y0 - 60 * s, c);
+      break;
+    }
+    case A_CORACOES: {                                     // coracoes subindo (romantica)
+      for (int i = 0; i < 5; i++) {
+        float fase = fmodf(t / 2600.0f + i * 0.2f, 1.0f);
+        int x = (i % 2 ? W - 60 : 60) + sinf(fase * 6 + i) * 18;
+        int y = H - 70 - fase * (H - 60);
+        coracao(x, y, 10 + (i % 3) * 3, rgb(255, 60 + i * 20, 120));
+      }
+      break;
+    }
+    case A_ESTRELAS: {                                     // brilhos piscando (pop)
+      for (int i = 0; i < 6; i++) {
+        float f = (sinf(t * 0.004f + i * 1.7f) + 1) / 2;
+        int x = (i * 83 + 40) % (W - 40) + 20, y = 30 + (i * 57) % 180;
+        if (abs(x - hx) < 170 && y > y0 - 10) continue;     // nao cobre os olhos
+        brilho4(x, y, 6 + f * 10, rgb(255, 255, 160 + f * 95));
+      }
+      break;
+    }
+    default: break;
+  }
+}
+
+int acessDoGenero(String g) {
+  g.toLowerCase();
+  struct { const char *k; int a; } mapa[] = {
+    {"gauch", A_GAUCHO}, {"nativis", A_GAUCHO}, {"tradicionalis", A_GAUCHO}, {"chamam", A_GAUCHO}, {"vaneir", A_GAUCHO}, {"milonga", A_GAUCHO},
+    {"sertanej", A_COWBOY}, {"country", A_COWBOY}, {"arrocha", A_COWBOY}, {"viola", A_COWBOY},
+    {"forr", A_COURO}, {"xote", A_COURO}, {"baiao", A_COURO}, {"piseiro", A_COURO}, {"pisadinha", A_COURO}, {"nordest", A_COURO},
+    {"hip-hop", A_BONE}, {"hip hop", A_BONE}, {"rap", A_BONE}, {"trap", A_BONE}, {"drill", A_BONE},
+    {"funk", A_OCULOS},
+    {"reggae", A_RASTA}, {"ska", A_RASTA},
+    {"pagode", A_PANAMA}, {"samba", A_PANAMA}, {"choro", A_PANAMA},
+    {"mpb", A_BOINA}, {"bossa", A_BOINA}, {"jazz", A_BOINA}, {"blues", A_BOINA}, {"soul", A_BOINA}, {"r&b", A_BOINA},
+    {"gospel", A_AUREOLA}, {"crist", A_AUREOLA}, {"christian", A_AUREOLA}, {"worship", A_AUREOLA}, {"louvor", A_AUREOLA},
+    {"metal", A_CHIFRES}, {"rock", A_CHIFRES}, {"punk", A_CHIFRES}, {"grunge", A_CHIFRES},
+    {"eletr", A_FONES}, {"electr", A_FONES}, {"dance", A_FONES}, {"house", A_FONES}, {"techno", A_FONES}, {"trance", A_FONES}, {"edm", A_FONES},
+    {"romant", A_CORACOES}, {"love", A_CORACOES},
+    {"pop", A_ESTRELAS}, {"axe", A_ESTRELAS},
+  };
+  g = semAcento(g);
+  if (g.length() == 0) return A_NENHUM;
+  for (auto &m : mapa) if (g.indexOf(m.k) >= 0) return m.a;
+  return A_NENHUM;
+}
+
 void desenhar() {
   tela->fillScreen(RGB565_BLACK);
+  int a = (expr == DORMINDO) ? A_NENHUM : acessAtual();
+  // eletronica: olhos mudando de cor (neon)
+  if (a == A_FONES && tocando) {
+    float h = fmodf(millis() / 4000.0f, 1.0f) * 6;
+    int i = (int)h;  float f = h - i;  uint8_t q = 255 * (1 - f), u = 255 * f;
+    uint8_t r[] = {255, q, 0, 0, u, 255}, g[] = {u, 255, 255, q, 0, 0}, b[] = {0, 0, u, 255, 255, q};
+    corOlhoAgora = tela->color565(r[i], g[i], b[i]);
+  } else corOlhoAgora = corOlho;
+  acessorioAtras(a);
   desenharOlho(-1);
   desenharOlho(+1);
+  acessorioFrente(a);
   desenharFaixa();
   tela->flush();
 }
@@ -350,10 +585,9 @@ class CbServidor : public BLEServerCallbacks {
 class CbRx : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic *c) override {
     String v = c->getValue();
-    portENTER_CRITICAL(&muxApp);
+    std::lock_guard<std::mutex> trava(muxApp);
     filaApp += v;
     if (!v.endsWith("\n")) filaApp += "\n";
-    portEXIT_CRITICAL(&muxApp);
   }
 };
 
@@ -399,6 +633,8 @@ void enviarEstadoS3() {
   enviarApp("GENERO " + genero);
   enviarApp("TITLE " + titulo);
   enviarApp("ARTIST " + artista);
+  enviarApp("ACESS " + String(acessFixo < 0 ? "auto" : NOME_ACESS[acessFixo]));
+  enviarApp(String("ACESSATUAL ") + NOME_ACESS[acessAtual()]);
 }
 
 void aplicarBrilho() { ledcWrite(PIN_BL, map(brilho, 0, 100, 10, 255)); }
@@ -443,8 +679,18 @@ void tratarApp(String l) {
     genero = l.length() > 7 ? l.substring(7) : "";
     genero.trim();
     climaGenero = climaDoGenero(genero);
-    Serial.printf("<< genero: '%s' -> clima %d\n", genero.c_str(), climaGenero);
+    acessGenero = acessDoGenero(genero);
+    Serial.printf("<< genero: '%s' -> clima %d, acessorio %s\n", genero.c_str(), climaGenero, NOME_ACESS[acessGenero]);
+    enviarApp(String("ACESSATUAL ") + NOME_ACESS[acessAtual()]);
     enviarApp("CLIMA " + String(climaGenero >= 0 ? climaGenero : clima) + " " + String(bpm));
+  }
+  else if (l.startsWith("ACESS ")) {                 // ACESS auto | nenhum | bone | cowboy ...
+    String n = l.substring(6);  n.trim();  n.toLowerCase();
+    acessFixo = -1;
+    for (int i = 0; i < A_TOTAL; i++) if (n == NOME_ACESS[i]) acessFixo = i;
+    cfg.putInt("acess", acessFixo);
+    enviarApp("ACESS " + String(acessFixo < 0 ? "auto" : NOME_ACESS[acessFixo]));
+    enviarApp(String("ACESSATUAL ") + NOME_ACESS[acessAtual()]);
   }
   else if (l == "GET") { enviarEstadoS3(); Link.println("GET"); }
   else Link.println(l);                         // audio: volume, EQ, sub, corte, play...
@@ -459,9 +705,10 @@ void lerApp() {
     else BLEDevice::startAdvertising();         // volta a aparecer pro app
   }
   String bloco;
-  portENTER_CRITICAL(&muxApp);
-  bloco = filaApp;  filaApp = "";
-  portEXIT_CRITICAL(&muxApp);
+  {
+    std::lock_guard<std::mutex> trava(muxApp);
+    bloco = filaApp;  filaApp = "";
+  }
   int ini = 0;
   while (true) {
     int fim = bloco.indexOf('\n', ini);
@@ -487,6 +734,8 @@ void lerSerial() {
     else if (s == "dormir")   mudarExpressao(DORMINDO);
     else if (s == "piscar")   fasePiscada = 1;
     else if (sscanf(s.c_str(), "cor %d %d %d", &r, &g, &b) == 3) corOlho = tela->color565(r, g, b);
+    else if (s.startsWith("acess ")) { acordar(); tratarApp("ACESS " + s.substring(6)); }
+    else if (s.startsWith("genero ")) { acordar(); tratarApp("GENERO " + s.substring(7)); }
     else if (s.length()) { s.toUpperCase(); Link.println(s); }
     if (s.length()) Serial.printf(">> %s\n", s.c_str());
     s = "";
@@ -528,7 +777,7 @@ void tratarDevKit(char* l) {
     volume = a;
   }
   else if (!strncmp(l, "TITLE ", 6))  {
-    if (titulo != String(l + 6)) { genero = ""; climaGenero = -1; }   // musica nova: espera o genero do app
+    if (titulo != String(l + 6)) { genero = ""; climaGenero = -1; acessGenero = A_NENHUM; }   // musica nova: espera o genero do app
     titulo = l + 6; rolagem = 0;
   }
   else if (!strncmp(l, "ARTIST ", 7)) { artista = l + 7; }
@@ -570,10 +819,12 @@ void setup() {
   DORMIR_APOS_MS = (unsigned long)cfg.getInt("dormir", 1) * 60000UL;
   REACAO_MUSICA = cfg.getInt("reacao", 70) / 500.0f;
   brilho = cfg.getInt("brilho", 100);
+  acessFixo = cfg.getInt("acess", -1);
   aplicarBrilho();
   iniciarBLE();
 
   corOlho   = tela->color565(corR, corG, corB);
+  corOlhoAgora = corOlho;
   corTexto  = tela->color565(235, 235, 235);
   corTexto2 = tela->color565(120, 130, 140);
   corBotao  = tela->color565(200, 200, 200);
@@ -583,7 +834,7 @@ void setup() {
   randomSeed(esp_random());
   proxPiscada = millis() + 1500;
   ultimaAtividade = millis();
-  Serial.println("MBG S3 - etapa 4 pronta");
+  Serial.println("MBG S3 - etapa 5b pronta (acessorios)");
 }
 
 void loop() {

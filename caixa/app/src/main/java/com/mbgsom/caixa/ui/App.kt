@@ -200,6 +200,15 @@ private val EXPRESSOES = listOf(
     "surpreso" to "Surpreso", "piscar" to "Piscar", "dormindo" to "Dormir", "normal" to "Normal",
 )
 
+private val ACESSORIOS = listOf(
+    "auto" to "Automático", "nenhum" to "Nenhum",
+    "bone" to "Boné (rap)", "cowboy" to "Chapéu + fivela (sertanejo)", "gaucho" to "Gaúcho + cuia",
+    "couro" to "Chapéu de couro (forró)", "panama" to "Panamá (samba)", "boina" to "Boina (MPB/jazz)",
+    "rasta" to "Gorro rasta (reggae)", "fones" to "Fones neon (eletrônica)", "oculos" to "Óculos + corrente (funk)",
+    "aureola" to "Auréola (gospel)", "chifres" to "Chifres (rock)", "coracoes" to "Corações (romântica)",
+    "estrelas" to "Brilhos (pop)",
+)
+
 @Composable
 private fun TelaMascote(e: Estado) {
     val ctx = LocalContext.current
@@ -225,6 +234,24 @@ private fun TelaMascote(e: Estado) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(EXPRESSOES) { (cmd, txt) ->
                         FilledTonalButton(onClick = { Caixa.enviar("EXPR $cmd") }) { Text(txt) }
+                    }
+                }
+            }
+        }
+        item {
+            Cartao {
+                Text("Acessório", fontWeight = FontWeight.Bold)
+                Text(
+                    "No automático ele troca sozinho conforme o gênero da música." +
+                        (if (e.acessAtual != "nenhum") " Agora: ${ACESSORIOS.firstOrNull { it.first == e.acessAtual }?.second ?: e.acessAtual}" else ""),
+                    fontSize = 13.sp, color = Color.Gray,
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyVerticalGrid(GridCells.Fixed(2), Modifier.heightIn(max = 460.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(ACESSORIOS) { (cmd, txt) ->
+                        if (cmd == e.acess) Button(onClick = { Caixa.enviar("ACESS $cmd") }) { Text(txt, fontSize = 12.sp, maxLines = 2) }
+                        else OutlinedButton(onClick = { Caixa.enviar("ACESS $cmd") }) { Text(txt, fontSize = 12.sp, maxLines = 2) }
                     }
                 }
             }
