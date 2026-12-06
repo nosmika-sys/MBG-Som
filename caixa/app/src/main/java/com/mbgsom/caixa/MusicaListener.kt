@@ -77,9 +77,16 @@ class MusicaListener : NotificationListenerService() {
         val titulo = m.getString(MediaMetadata.METADATA_KEY_TITLE) ?: return
         val artista = m.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: m.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: ""
+        val album = m.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
         val chave = "$artista|$titulo"
         if (chave == ultimaChave) return
         ultimaChave = chave
+        Caixa.musicaAtual(artista)
+
+        // 1) o usuario ja corrigiu esse artista no app
+        Generos.doArtista(this, artista)?.let { Caixa.informarGenero(it); return }
+        // 2) musica gaucha / bandinha pelo nome do artista ou palavras do titulo
+        Generos.regional(artista, titulo, album)?.let { Caixa.informarGenero(it); return }
 
         // se o proprio app de musica informar o genero, usa ele
         val doApp = m.getString(MediaMetadata.METADATA_KEY_GENRE)

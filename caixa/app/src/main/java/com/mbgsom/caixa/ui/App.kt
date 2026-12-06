@@ -206,8 +206,11 @@ private val ACESSORIOS = listOf(
     "couro" to "Chapéu de couro (forró)", "panama" to "Panamá (samba)", "boina" to "Boina (MPB/jazz)",
     "rasta" to "Gorro rasta (reggae)", "fones" to "Fones neon (eletrônica)", "oculos" to "Óculos + corrente (funk)",
     "aureola" to "Auréola (gospel)", "chifres" to "Chifres (rock)", "coracoes" to "Corações (romântica)",
-    "estrelas" to "Brilhos (pop)",
+    "estrelas" to "Brilhos (pop)", "tiroles" to "Chapéu tirolês (bandinha)",
 )
+private val CORRECOES = listOf("Gaucha" to "Gaúcha", "Bandinha" to "Bandinha", "Sertanejo" to "Sertanejo",
+    "Forro" to "Forró", "Funk" to "Funk", "Hip-Hop/Rap" to "Rap", "Pagode" to "Pagode", "Rock" to "Rock",
+    "Gospel" to "Gospel", "Eletronica" to "Eletrônica", "Pop" to "Pop", "Romantica" to "Romântica")
 
 @Composable
 private fun TelaMascote(e: Estado) {
@@ -292,6 +295,25 @@ private fun TelaMascote(e: Estado) {
                 Spacer(Modifier.height(8.dp))
                 if (acesso) {
                     Etiqueta(if (e.genero.isBlank()) "Ativo — esperando a próxima música" else "Gênero atual: ${e.genero}")
+                    if (e.artistaCelular.isNotBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("Errou? Escolha o gênero de ${e.artistaCelular} (fica salvo pra esse artista):",
+                            fontSize = 13.sp, color = Color.Gray)
+                        Spacer(Modifier.height(6.dp))
+                        LazyVerticalGrid(GridCells.Fixed(3), Modifier.heightIn(max = 220.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(CORRECOES) { (g, txt) ->
+                                OutlinedButton(onClick = {
+                                    Generos.corrigir(ctx, e.artistaCelular, g)
+                                    Caixa.informarGenero(g)
+                                }, contentPadding = PaddingValues(4.dp)) { Text(txt, fontSize = 12.sp) }
+                            }
+                        }
+                        TextButton(onClick = {
+                            Generos.corrigir(ctx, e.artistaCelular, null)
+                            Caixa.informarGenero("")
+                        }) { Text("Voltar ao automático pra esse artista") }
+                    }
                 } else {
                     Button(onClick = {
                         ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))

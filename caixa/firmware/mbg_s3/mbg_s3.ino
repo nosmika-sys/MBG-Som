@@ -61,13 +61,13 @@ int climaGenero = -1;                         // -1 = sem genero -> usa o clima 
 
 // ---------- Acessorios (pelo genero da musica, ou fixo pelo app) ----------
 enum Acessorio { A_NENHUM, A_BONE, A_COWBOY, A_GAUCHO, A_COURO, A_PANAMA, A_BOINA, A_RASTA,
-                 A_FONES, A_OCULOS, A_AUREOLA, A_CHIFRES, A_CORACOES, A_ESTRELAS, A_TOTAL };
+                 A_FONES, A_OCULOS, A_AUREOLA, A_CHIFRES, A_CORACOES, A_ESTRELAS, A_TIROLES, A_TOTAL };
 const char *NOME_ACESS[] = {"nenhum", "bone", "cowboy", "gaucho", "couro", "panama", "boina", "rasta",
-                            "fones", "oculos", "aureola", "chifres", "coracoes", "estrelas"};
+                            "fones", "oculos", "aureola", "chifres", "coracoes", "estrelas", "tiroles"};
 int acessFixo = -1;            // -1 = automatico (pelo genero); senao o acessorio escolhido no app
 int acessGenero = A_NENHUM;    // o que o genero atual pede
 int acessAtual() { return acessFixo >= 0 ? acessFixo : acessGenero; }
-bool temChapeu(int a) { return a == A_BONE || a == A_COWBOY || a == A_GAUCHO || a == A_COURO || a == A_PANAMA || a == A_BOINA || a == A_RASTA || a == A_AUREOLA || a == A_CHIFRES; }
+bool temChapeu(int a) { return a == A_BONE || a == A_COWBOY || a == A_GAUCHO || a == A_COURO || a == A_PANAMA || a == A_BOINA || a == A_RASTA || a == A_AUREOLA || a == A_CHIFRES || a == A_TIROLES; }
 
 // ---------- Estado vindo do DevKit ----------
 bool linkOk = false, btConectado = false, tocando = false;
@@ -506,6 +506,17 @@ void acessorioFrente(int a) {
       }
       break;
     }
+    case A_TIROLES: {                                      // chapeu tirolês com pena (bandinha alema)
+      uint16_t c = rgb(40, 95, 50), faixa = rgb(150, 30, 30);
+      tela->fillEllipse(hx, y0 + 6 * s, 150 * s, 16 * s, c);                       // aba curta
+      tela->fillTriangle(hx - 85 * s, y0 + 4 * s, hx + 85 * s, y0 + 4 * s, hx - 10 * s, y0 - 74 * s, c); // copa pontuda
+      tela->fillRoundRect(hx - 80 * s, y0 - 48 * s, 160 * s, 54 * s, 18 * s, c);
+      tela->fillRect(hx - 80 * s, y0 - 10 * s, 160 * s, 12 * s, faixa);           // cordao vermelho
+      for (int k = 0; k < 4; k++)                                                  // pena
+        linhaGrossa(hx + 55 * s, y0 - 6 * s, hx + 110 * s - k * 6, y0 - 95 * s + k * 4, 2, k < 2 ? rgb(230, 230, 230) : rgb(120, 120, 120));
+      tela->fillCircle(hx + 52 * s, y0 - 4 * s, 7 * s, rgb(240, 190, 40));          // broche
+      break;
+    }
     default: break;
   }
 }
@@ -514,6 +525,7 @@ int acessDoGenero(String g) {
   g.toLowerCase();
   struct { const char *k; int a; } mapa[] = {
     {"gauch", A_GAUCHO}, {"nativis", A_GAUCHO}, {"tradicionalis", A_GAUCHO}, {"chamam", A_GAUCHO}, {"vaneir", A_GAUCHO}, {"milonga", A_GAUCHO},
+    {"bandinh", A_TIROLES}, {"polk", A_TIROLES}, {"polca", A_TIROLES}, {"schlager", A_TIROLES}, {"oktober", A_TIROLES}, {"volksmus", A_TIROLES}, {"blasmus", A_TIROLES},
     {"sertanej", A_COWBOY}, {"country", A_COWBOY}, {"arrocha", A_COWBOY}, {"viola", A_COWBOY},
     {"forr", A_COURO}, {"xote", A_COURO}, {"baiao", A_COURO}, {"piseiro", A_COURO}, {"pisadinha", A_COURO}, {"nordest", A_COURO},
     {"hip-hop", A_BONE}, {"hip hop", A_BONE}, {"rap", A_BONE}, {"trap", A_BONE}, {"drill", A_BONE},
@@ -609,11 +621,11 @@ void iniciarBLE() {
 }
 
 int climaDoGenero(String g) {
-  g.toLowerCase();
+  g = semAcento(g);  g.toLowerCase();
   if (g.length() == 0) return -1;
   const char *calma[]   = {"romant", "mpb", "bossa", "jazz", "blues", "classic", "gospel", "soul", "r&b", "acoust", "folk", "ambient", "lo-fi", "worship", "christian"};
   const char *pesada[]  = {"hip-hop", "hip hop", "rap", "trap", "metal", "rock", "drill", "dubstep", "bass", "punk", "grunge"};
-  const char *animada[] = {"funk", "eletr", "electr", "dance", "house", "techno", "trance", "pagode", "pop", "reggaeton", "axe", "forro", "samba", "brega", "sertanejo", "arrocha", "latin", "disco", "edm"};
+  const char *animada[] = {"funk", "eletr", "electr", "dance", "house", "techno", "trance", "pagode", "pop", "reggaeton", "axe", "forro", "samba", "brega", "sertanejo", "arrocha", "latin", "disco", "edm", "gauch", "vaneir", "bandinh", "polca", "polka", "schlager"};
   for (auto k : calma)   if (g.indexOf(k) >= 0) return 3;
   for (auto k : pesada)  if (g.indexOf(k) >= 0) return 2;
   for (auto k : animada) if (g.indexOf(k) >= 0) return 1;

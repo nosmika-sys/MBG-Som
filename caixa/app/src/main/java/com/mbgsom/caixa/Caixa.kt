@@ -56,6 +56,7 @@ data class Estado(
     val clima: Int = 0,
     val bpm: Int = 0,
     val genero: String = "",
+    val artistaCelular: String = "",
     val acess: String = "auto",          // escolhido no app (auto = pelo genero)
     val acessAtual: String = "nenhum",   // o que esta na tela agora
 )
@@ -275,6 +276,11 @@ object Caixa {
         }
         if (!ok) { synchronized(fila) { escrevendo = false }; main.postDelayed({ proxima() }, 30) }
     }
+
+    // artista da musica que o celular esta tocando (pra corrigir o genero no app)
+    @Volatile var artistaAtual: String = ""
+        private set
+    fun musicaAtual(artista: String) { artistaAtual = artista; _estado.update { it.copy(artistaCelular = artista) } }
 
     fun informarGenero(g: String) {
         ultimoGenero = g
