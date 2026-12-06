@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mbgsom.caixa.Caixa
 import com.mbgsom.caixa.Conexao
 import com.mbgsom.caixa.Estado
+import com.mbgsom.caixa.Generos
 import com.mbgsom.caixa.MusicaListener
 import kotlin.math.roundToInt
 
