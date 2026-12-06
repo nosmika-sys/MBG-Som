@@ -20,12 +20,12 @@ object Generos {
         "shana muller", "grupo minuano", "tche chaleira", "walther morais", "os gauderios", "jose claudio machado",
         "leonel gomez", "berenice azambuja", "jairo lambari", "wilson paim", "cristiano quevedo", "ernesto fagundes",
         "os atuais", "oswaldir", "xiru missioneiro", "gildinho", "os tiranos", "juliana spanevello",
-        "dante ramon ledesma", "os angueras", "grupo tradicao", "corrales", "tche loko", "vaneira",
+        "dante ramon ledesma", "filhos do rio grande", "os nativos", "grupo querencia", "os angueras", "grupo tradicao", "corrales", "tche loko", "vaneira",
     )
     private val PALAVRAS_GAUCHAS = listOf(
         "vanera", "vaneira", "vanerao", "bugio", "rancheira", "chamame", "milonga", "chimarr", "querencia",
         "galpao", "pampa", "gauder", "gaucho", "gaucha", "guasca", "prenda", "tropeir", "fandango",
-        "bombacha", "tradicionalis", "nativis", "rio grande do sul", "missoes", "tche ",
+        "bombacha", "tradicionalis", "nativis", "rio grande", "missoes", "querencia", "coxilha", "gaita", "tche ",
     )
     private val ARTISTAS_BANDINHA = listOf(
         "bandinha", "os montanari", "banda cavalinho branco", "banda alpina", "os alpinos", "banda sonho alemao",
