@@ -692,6 +692,7 @@ void tratarApp(String l) {
     enviarApp("ACESS " + String(acessFixo < 0 ? "auto" : NOME_ACESS[acessFixo]));
     enviarApp(String("ACESSATUAL ") + NOME_ACESS[acessAtual()]);
   }
+  else if (l == "PING") { enviarApp("PONG"); return; }   // o app confere se a conexao esta viva
   else if (l == "GET") { enviarEstadoS3(); Link.println("GET"); }
   else Link.println(l);                         // audio: volume, EQ, sub, corte, play...
   Serial.printf("app> %s\n", l.c_str());

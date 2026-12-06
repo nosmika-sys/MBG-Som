@@ -1,6 +1,7 @@
 package com.mbgsom.caixa
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
@@ -12,7 +13,10 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -85,7 +89,58 @@ object Caixa {
     @Volatile var ultimoGenero: String = ""
         private set
 
-    fun iniciar(context: Context) { ctx = context.applicationContext }
+    private var ultimoRx = 0L          // ultima linha recebida da caixa
+    private var inicioEscrita = 0L     // pra destravar a fila se o celular nao confirmar a escrita
+    private var iniciado = false
+    private var inicioConexao = 0L
+
+    fun iniciar(context: Context) {
+        if (iniciado) return
+        iniciado = true
+        ctx = context.applicationContext
+        // Bluetooth do celular desligado/ligado: o Android nem sempre avisa a conexao, entao reseto na mao
+        val filtro = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        val rec = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
+                    BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> derrubar(false)
+                    BluetoothAdapter.STATE_ON -> if (querConectado) main.postDelayed({ conectar() }, 1500)
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(rec, filtro, Context.RECEIVER_EXPORTED)
+        else ctx.registerReceiver(rec, filtro)
+        main.postDelayed(vigia, 2000)
+    }
+
+    // a cada 2 s: manda PING; se a caixa ficou 7 s calada, a conexao morreu -> reconecta
+    private val vigia: Runnable = object : Runnable {
+        override fun run() {
+            val agora = System.currentTimeMillis()
+            if (_estado.value.conexao == Conexao.CONECTADO) {
+                if (agora - ultimoRx > 7000) derrubar(true)
+                else enviar("PING")
+            } else if (_estado.value.conexao == Conexao.CONECTANDO && agora - inicioConexao > 12000) {
+                derrubar(true)                   // travou no meio da conexao
+            }
+            synchronized(fila) {
+                if (escrevendo && agora - inicioEscrita > 1500) escrevendo = false   // escrita perdida
+            }
+            proxima()
+            main.postDelayed(this, 2000)
+        }
+    }
+
+    // fecha tudo e (se quiser) procura a caixa de novo
+    private fun derrubar(reconectar: Boolean) {
+        pararBusca()
+        try { gatt?.disconnect() } catch (_: Exception) {}
+        try { gatt?.close() } catch (_: Exception) {}
+        gatt = null; rx = null
+        synchronized(fila) { fila.clear(); escrevendo = false }
+        _estado.update { it.copy(conexao = Conexao.DESCONECTADO) }
+        if (reconectar && querConectado) main.postDelayed({ conectar() }, 1500)
+    }
 
     private val adaptador get() =
         (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
@@ -131,6 +186,7 @@ object Caixa {
 
     private fun abrir(dev: BluetoothDevice) {
         _estado.update { it.copy(conexao = Conexao.CONECTANDO) }
+        inicioConexao = System.currentTimeMillis()
         gatt = dev.connectGatt(ctx, false, gattCb, BluetoothDevice.TRANSPORT_LE)
     }
 
@@ -140,6 +196,7 @@ object Caixa {
                 g.discoverServices()
             } else if (novo == BluetoothProfile.STATE_DISCONNECTED) {
                 g.close()
+                if (g != gatt) return            // conexao antiga que ja foi derrubada
                 gatt = null; rx = null
                 synchronized(fila) { fila.clear(); escrevendo = false }
                 _estado.update { it.copy(conexao = Conexao.DESCONECTADO) }
@@ -168,6 +225,7 @@ object Caixa {
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+            ultimoRx = System.currentTimeMillis()
             _estado.update { it.copy(conexao = Conexao.CONECTADO) }
             enviar("GET")
             if (ultimoGenero.isNotEmpty()) enviar("GENERO $ultimoGenero")
@@ -204,6 +262,7 @@ object Caixa {
             if (escrevendo || fila.isEmpty()) return
             dados = fila.removeFirst()
             escrevendo = true
+            inicioEscrita = System.currentTimeMillis()
         }
         val ok = if (Build.VERSION.SDK_INT >= 33) {
             g.writeCharacteristic(c, dados, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == BluetoothGatt.GATT_SUCCESS
@@ -225,6 +284,7 @@ object Caixa {
 
     // ---------------- recebimento ----------------
     private fun receber(bloco: String) {
+        ultimoRx = System.currentTimeMillis()
         bloco.split('\n').map { it.trim('\r') }.filter { it.isNotEmpty() }.forEach { tratar(it) }
     }
 
