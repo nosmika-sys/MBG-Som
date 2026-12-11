@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import java.io.File
 import kotlin.math.max
@@ -22,13 +24,21 @@ object Photos {
         return if (Prefs.link(Prefs.of(ctx)) || !lf.exists()) currentFile(ctx) else lf
     }
 
-    fun setLock(ctx: Context, src: File) = copyAtomic(src, lockFile(ctx))
+    fun setLock(ctx: Context, src: File) = copyWithMask(src, lockFile(ctx))
 
     /** Pasta das imagens baixadas para pré-visualizar. */
     fun previewDir(ctx: Context) = File(ctx.cacheDir, "preview")
 
     /** Copia a imagem escolhida para ser o papel de parede (troca de uma vez, sem arquivo pela metade). */
-    fun setCurrent(ctx: Context, src: File) = copyAtomic(src, currentFile(ctx))
+    fun setCurrent(ctx: Context, src: File) = copyWithMask(src, currentFile(ctx))
+
+    /** Copia a imagem e a máscara de camadas (se houver). A máscara vai primeiro para a imagem nova já achar ela. */
+    fun copyWithMask(src: File, dest: File) {
+        val sm = Depth.maskFile(src)
+        val dm = Depth.maskFile(dest)
+        if (sm.exists()) copyAtomic(sm, dm) else dm.delete()
+        copyAtomic(src, dest)
+    }
 
     private fun copyAtomic(src: File, dest: File) {
         val tmp = File(dest.path + ".tmp")
@@ -41,16 +51,16 @@ object Photos {
 
     /** Apaga as prévias antigas, mantendo só a indicada. */
     fun cleanPreviews(ctx: Context, keep: File?) {
-        previewDir(ctx).listFiles()?.forEach { if (it != keep) it.delete() }
+        previewDir(ctx).listFiles()?.forEach { if (keep == null || !it.name.startsWith(keep.name)) it.delete() }
     }
 
     /**
      * Carrega a foto já cortada e redimensionada para w x h + sobra do movimento.
-     * Decodifica só o necessário (inSampleSize) para economizar memória, mantendo a nitidez.
+     * Se existir máscara de camadas, separa em fundo (mexe pouco) e objeto (mexe muito).
      */
-    fun loadScene(file: File, w: Int, h: Int, intensity: Float): Scene? {
+    fun loadScene(file: File, w: Int, h: Int, intensity: Float, layered: Boolean = true): Scene? {
         if (!file.exists() || w <= 0 || h <= 0) return null
-        val m = (0.05f * w * intensity).toInt().coerceAtLeast(2)
+        val m = (0.06f * w * intensity).toInt().coerceAtLeast(2)
         val fw = w + 2 * m
         val fh = h + 2 * m
 
@@ -69,20 +79,50 @@ object Photos {
             },
         ) ?: return null
 
-        // corte central para a proporção da tela
+        // corte central para a proporção da tela (em fração da imagem, serve também para a máscara)
         val scale = max(fw.toFloat() / src.width, fh.toFloat() / src.height)
-        val cw = fw / scale
-        val ch = fh / scale
-        val left = ((src.width - cw) / 2f).toInt()
-        val top = ((src.height - ch) / 2f).toInt()
+        val fl = ((src.width - fw / scale) / 2f) / src.width
+        val ft = ((src.height - fh / scale) / 2f) / src.height
+        val fr = 1f - fl
+        val fb = 1f - ft
+        fun rectFor(bw: Int, bh: Int) = Rect((fl * bw).toInt(), (ft * bh).toInt(), (fr * bw).toInt(), (fb * bh).toInt())
+
+        val filter = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
         val out = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
-        Canvas(out).drawBitmap(
-            src,
-            Rect(left, top, left + cw.toInt(), top + ch.toInt()),
-            Rect(0, 0, fw, fh),
-            Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG),
-        )
-        if (out != src) src.recycle()
-        return Scene(listOf(Layer(out, 1f)), w, h, m)
+        Canvas(out).drawBitmap(src, rectFor(src.width, src.height), Rect(0, 0, fw, fh), filter)
+        src.recycle()
+
+        val maskFile = Depth.maskFile(file)
+        val mask = if (layered && maskFile.exists()) BitmapFactory.decodeFile(maskFile.path) else null
+        if (mask == null) return Scene(listOf(Layer(out, 1f)), w, h, m)
+
+        // máscara recortada igual à foto
+        val mc = Bitmap.createBitmap(fw, fh, Bitmap.Config.ALPHA_8)
+        Canvas(mc).drawBitmap(mask, rectFor(mask.width, mask.height), Rect(0, 0, fw, fh), filter)
+        mask.recycle()
+
+        // camada da frente: só o objeto
+        val fg = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
+        val fgc = Canvas(fg)
+        fgc.drawBitmap(out, 0f, 0f, null)
+        fgc.drawBitmap(mc, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+
+        // máscara um pouco maior, para cobrir a borda do objeto no fundo
+        val dil = Bitmap.createBitmap(fw, fh, Bitmap.Config.ALPHA_8)
+        val dc = Canvas(dil)
+        val d = 0.02f * w
+        for (dx in -1..1) for (dy in -1..1) dc.drawBitmap(mc, dx * d, dy * d, null)
+        mc.recycle()
+
+        // fundo: onde estava o objeto vira um borrão das cores ao redor
+        val tiny = Bitmap.createScaledBitmap(out, maxOf(4, fw / 48), maxOf(4, fh / 48), true)
+        val blur = Bitmap.createScaledBitmap(tiny, fw, fh, true).copy(Bitmap.Config.ARGB_8888, true)
+        tiny.recycle()
+        Canvas(blur).drawBitmap(dil, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+        dil.recycle()
+        Canvas(out).drawBitmap(blur, 0f, 0f, null)
+        blur.recycle()
+
+        return Scene(listOf(Layer(out, 0.45f), Layer(fg, 1f)), w, h, m)
     }
 }

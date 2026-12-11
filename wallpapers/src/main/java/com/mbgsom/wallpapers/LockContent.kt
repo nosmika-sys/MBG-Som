@@ -50,6 +50,7 @@ fun LockContent(
     battery: Int?,
     modifier: Modifier = Modifier,
     showHint: Boolean = true,
+    hint: String = "Arraste para cima para desbloquear",
 ) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(style.seconds) {
@@ -101,9 +102,13 @@ fun LockContent(
     val shiftPx = with(LocalDensity.current) { (36.dp * scale).toPx() }
 
     BoxWithConstraints(modifier.background(Color.Black)) {
+        // com camadas e "relógio atrás": fundo -> relógio -> objeto
+        val split = scene != null && style.behind && scene.layerCount > 1
         Canvas(Modifier.fillMaxSize()) {
             val s = scene
-            if (s != null) drawIntoCanvas { s.draw(it.nativeCanvas, fx, fy, size.width.toInt(), size.height.toInt()) }
+            if (s != null) drawIntoCanvas {
+                s.draw(it.nativeCanvas, fx, fy, size.width.toInt(), size.height.toInt(), to = if (split) 1 else s.layerCount)
+            }
         }
 
         Column(
@@ -128,6 +133,15 @@ fun LockContent(
             }
         }
 
+        if (split) {
+            Canvas(Modifier.fillMaxSize()) {
+                val s = scene
+                if (s != null) drawIntoCanvas {
+                    s.draw(it.nativeCanvas, fx, fy, size.width.toInt(), size.height.toInt(), from = 1, clear = false)
+                }
+            }
+        }
+
         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 34.dp * scale)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (style.showBattery && battery != null) {
@@ -136,7 +150,7 @@ fun LockContent(
                 if (showHint) {
                     Text("︿", style = smallStyle.copy(fontSize = (20f * scale).sp, textAlign = TextAlign.Center))
                     Text(
-                        "Arraste para cima para desbloquear",
+                        hint,
                         style = smallStyle.copy(fontSize = (13f * scale).sp, textAlign = TextAlign.Center),
                     )
                 }

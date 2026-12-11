@@ -99,7 +99,7 @@ class ParallaxWallpaperService : WallpaperService() {
 
         override fun onSharedPreferenceChanged(p: SharedPreferences?, key: String?) {
             when (key) {
-                Prefs.PHOTO, Prefs.INTENSITY -> rebuild()
+                Prefs.PHOTO, Prefs.INTENSITY, Prefs.LAYERS -> rebuild()
                 Prefs.RECENTER -> tilt.recenter = Prefs.recenter(prefs)
                 Prefs.SCROLL -> requestFrame()
             }
@@ -115,9 +115,9 @@ class ParallaxWallpaperService : WallpaperService() {
             val file = Photos.currentFile(this@ParallaxWallpaperService)
             loader.execute {
                 val s = try {
-                    Photos.loadScene(file, w, h, intensity)
+                    Photos.loadScene(file, w, h, intensity, Prefs.layers(prefs))
                 } catch (e: OutOfMemoryError) {
-                    try { Photos.loadScene(file, w / 2, h / 2, intensity) } catch (e2: Throwable) { null }
+                    try { Photos.loadScene(file, w / 2, h / 2, intensity, false) } catch (e2: Throwable) { null }
                 } catch (e: Throwable) {
                     null
                 }

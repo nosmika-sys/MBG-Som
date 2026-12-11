@@ -363,6 +363,7 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
     var file by remember(wall.id) { mutableStateOf<File?>(null) }
     var scene by remember(wall.id) { mutableStateOf<Scene?>(null) }
     var error by remember(wall.id) { mutableStateOf<String?>(null) }
+    var stage by remember(wall.id) { mutableStateOf("") }
     var lockToo by remember { mutableStateOf(false) }
     var target by remember { mutableIntStateOf(2) } // 0 inicial, 1 bloqueio MBG, 2 as duas
     var applying by remember { mutableStateOf(false) }
@@ -391,9 +392,14 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
                 val f = File(Photos.previewDir(ctx), "${wall.id}.img")
                 Photos.cleanPreviews(ctx, f)
                 Wallhaven.download(wall, f) { progress = it }
+                if (Prefs.layers(prefs)) {
+                    stage = "Separando camadas de profundidade…"
+                    val ok = Depth.makeMask(f) { stage = it }
+                    stage = if (ok) "3 camadas: fundo, relógio e objeto" else "Imagem sem objeto separável: 1 camada"
+                }
                 file = f
                 scene = withContext(Dispatchers.Default) {
-                    Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs))
+                    Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), Prefs.layers(prefs))
                 }
                 if (scene == null) error = "Não foi possível abrir a imagem"
             } catch (e: Exception) {
@@ -431,12 +437,20 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
             val e = error
             when {
                 e != null -> Text(e, color = Color(0xFFFF8A80), fontSize = 13.sp)
+                s == null && stage.isNotEmpty() -> {
+                    Text(stage, color = Muted, fontSize = 13.sp)
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
                 s == null -> {
                     Text("Baixando em resolução original… ${(progress * 100).toInt()}%", color = Muted, fontSize = 13.sp)
                     Spacer(Modifier.height(6.dp))
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                 }
-                else -> Text("Incline o celular para ver o efeito", color = Muted, fontSize = 13.sp)
+                else -> Text(
+                    "Incline o celular para ver o efeito" + if (stage.isNotEmpty()) " · $stage" else "",
+                    color = Muted, fontSize = 13.sp,
+                )
             }
             Spacer(Modifier.height(8.dp))
             Text("Aplicar em:", color = Color.White, fontSize = 13.sp)
@@ -466,11 +480,23 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
                                     }
                                 }
                             }
-                            val ed = prefs.edit().putLong(Prefs.LOCK_VER, System.currentTimeMillis())
-                            if (target != 1) ed.putLong(Prefs.PHOTO, System.currentTimeMillis())
-                            if (target == 2) ed.putBoolean(Prefs.LINK, true)
-                            if (target == 1) ed.putBoolean(Prefs.LINK, false)
-                            ed.apply()
+                            val ed = prefs.edit()
+                            if (target != 1) ed.putLong(Prefs.PHOTO, System.currentTimeMillis()).putString(Prefs.HOME_ID, wall.id)
+                            if (target == 2) ed.putInt(Prefs.LOCK_MODE, 0)
+                            if (target == 1) {
+                                ed.putString(Prefs.LOCK_ID, wall.id)
+                                if (Prefs.lockMode(prefs) == 0) ed.putInt(Prefs.LOCK_MODE, 2)
+                            }
+                            ed.commit()
+                            LockLink.onLockChanged(ctx)
+                            if (target == 0 && Prefs.lockMode(prefs) == 1) {
+                                val app = ctx.applicationContext
+                                Toast.makeText(ctx, "Escolhendo um bloqueio que combina…", Toast.LENGTH_SHORT).show()
+                                AppScope.launch {
+                                    val ok = runCatching { LockLink.autoMatch(app, wall.id) }.getOrDefault(false)
+                                    Toast.makeText(app, if (ok) "Bloqueio combinando aplicado" else "Não achei um bloqueio parecido", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                             when {
                                 target != 1 && !isActive(ctx) -> openLivePicker(ctx)
                                 target != 0 && !Prefs.lockOn(prefs) ->
@@ -499,6 +525,7 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
     var intensity by remember { mutableFloatStateOf(Prefs.intensity(prefs)) }
     var recenter by remember { mutableFloatStateOf(Prefs.recenter(prefs)) }
     var scroll by remember { mutableStateOf(Prefs.scroll(prefs)) }
+    var layers by remember { mutableStateOf(Prefs.layers(prefs)) }
 
     val current = remember { Updater.currentVersion(ctx) }
     var latest by remember { mutableStateOf<String?>(null) }
@@ -545,6 +572,28 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
                     Switch(checked = scroll, onCheckedChange = {
                         scroll = it
                         prefs.edit().putBoolean(Prefs.SCROLL, it).apply()
+                    })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Camadas de profundidade")
+                        Text("Separa o objeto da foto do fundo para o parallax ter profundidade", fontSize = 11.sp, color = Muted)
+                    }
+                    Switch(checked = layers, onCheckedChange = {
+                        layers = it
+                        prefs.edit().putBoolean(Prefs.LAYERS, it).apply()
+                        if (it) {
+                            val app = ctx.applicationContext
+                            AppScope.launch {
+                                // cria as camadas dos wallpapers que já estão aplicados
+                                runCatching { Depth.makeMask(Photos.currentFile(app)) }
+                                runCatching { Depth.makeMask(Photos.lockFile(app)) }
+                                Prefs.of(app).edit()
+                                    .putLong(Prefs.PHOTO, System.currentTimeMillis())
+                                    .putLong(Prefs.LOCK_VER, System.currentTimeMillis())
+                                    .apply()
+                            }
+                        }
                     })
                 }
                 Spacer(Modifier.height(14.dp))

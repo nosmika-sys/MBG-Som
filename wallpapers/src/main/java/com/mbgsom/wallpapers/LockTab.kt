@@ -45,7 +45,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -53,6 +55,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import android.widget.Toast
+import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -86,11 +92,23 @@ fun LockTab(tilt: TiltSensor) {
     var style by remember { mutableStateOf(ClockStyle.load(prefs)) }
     fun update(s: ClockStyle) {
         style = s
-        s.save(prefs)
+        LockLink.saveClock(ctx, s)
     }
+    val scope = rememberCoroutineScope()
 
     var enabled by remember { mutableStateOf(Prefs.lockOn(prefs)) }
-    var link by remember { mutableStateOf(Prefs.link(prefs)) }
+    var mode by remember { mutableIntStateOf(Prefs.lockMode(prefs)) }
+    var unlockMode by remember { mutableIntStateOf(Prefs.unlock(prefs)) }
+    var reload by remember { mutableIntStateOf(0) }
+    var matchStatus by remember { mutableStateOf<String?>(null) }
+    val homeId = remember(tick, reload) { Prefs.homeId(prefs) }
+    val matches = remember { mutableStateListOf<Wall>() }
+    LaunchedEffect(homeId, mode) {
+        matches.clear()
+        if (homeId != null && mode != 0) {
+            runCatching { LockLink.similar(homeId) }.getOrNull()?.let { matches.addAll(it.take(15)) }
+        }
+    }
 
     val tick = ResumeTick.tick.intValue
     var permTick by remember { mutableIntStateOf(0) }
@@ -115,12 +133,12 @@ fun LockTab(tilt: TiltSensor) {
     var scene by remember { mutableStateOf<Scene?>(null) }
     var colors by remember { mutableStateOf<WallColors?>(null) }
     var hasImage by remember { mutableStateOf(true) }
-    LaunchedEffect(link, tick) {
+    LaunchedEffect(mode, tick, reload) {
         val f = Photos.lockSource(ctx)
         hasImage = f.exists()
         withContext(Dispatchers.Default) {
             colors = WallColors.from(f)
-            scene = runCatching { Photos.loadScene(f, pw, ph, Prefs.intensity(prefs)) }.getOrNull()
+            scene = runCatching { Photos.loadScene(f, pw, ph, Prefs.intensity(prefs), Prefs.layers(prefs)) }.getOrNull()
         }
     }
     var fx by remember { mutableFloatStateOf(0f) }
@@ -192,6 +210,7 @@ fun LockTab(tilt: TiltSensor) {
             scale = scale,
             battery = LockActivity.battery(ctx),
             showHint = true,
+            hint = when (unlockMode) { 1 -> "Toque duas vezes para desbloquear"; 2 -> "Toque para desbloquear"; else -> "Arraste para cima para desbloquear" },
             modifier = Modifier
                 .width(previewWidth)
                 .aspectRatio(aspect)
@@ -205,20 +224,87 @@ fun LockTab(tilt: TiltSensor) {
 
         Spacer(Modifier.height(16.dp))
         Panel {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Mesmo wallpaper da tela inicial", color = Color.White)
-                    Text(
-                        if (link) "Trocou na tela inicial, troca aqui também."
-                        else "Usa o wallpaper aplicado com \"Bloqueio\". O relógio se ajusta à imagem.",
-                        fontSize = 12.sp, color = LMuted,
-                    )
+            Text("Wallpaper do bloqueio", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Igual à inicial", "Combinando", "Escolhido por mim").forEachIndexed { i, l ->
+                    FilterChip(selected = mode == i, onClick = {
+                        mode = i
+                        prefs.edit().putInt(Prefs.LOCK_MODE, i).apply()
+                        LockLink.onLockChanged(ctx)
+                        style = ClockStyle.load(prefs)
+                    }, label = { Text(l) })
                 }
-                Switch(checked = link, onCheckedChange = {
-                    link = it
-                    prefs.edit().putBoolean(Prefs.LINK, it).apply()
-                })
             }
+            Text(
+                when (mode) {
+                    0 -> "O bloqueio usa o mesmo wallpaper da tela inicial."
+                    1 -> "O bloqueio usa um wallpaper parecido (mesmo estilo e cores) e troca sozinho quando você muda a tela inicial."
+                    else -> "Escolha abaixo ou na aba Wallpapers com \"Bloqueio\"."
+                },
+                fontSize = 12.sp, color = LMuted,
+            )
+            if (mode != 0) {
+                Spacer(Modifier.height(8.dp))
+                if (homeId == null) {
+                    Text("Aplique um wallpaper na tela inicial para ver combinações.", fontSize = 12.sp, color = LMuted)
+                } else {
+                    Text("Combinam com a sua tela inicial:", fontSize = 13.sp, color = Color.White)
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (matches.isEmpty()) Text("Procurando…", fontSize = 12.sp, color = LMuted)
+                        matches.forEach { w ->
+                            AsyncImage(
+                                model = w.thumb,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .aspectRatio(9f / 19.3f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(
+                                        BorderStroke(if (Prefs.lockId(prefs) == w.id) 3.dp else 0.dp, LAccent),
+                                        RoundedCornerShape(10.dp),
+                                    )
+                                    .clickable(enabled = matchStatus == null) {
+                                        scope.launch {
+                                            try {
+                                                LockLink.applyLock(ctx, w) { matchStatus = it }
+                                                if (mode == 0) mode = 2
+                                                style = ClockStyle.load(prefs)
+                                                reload++
+                                            } catch (e: Exception) {
+                                                Toast.makeText(ctx, "Falha: ${e.message}", Toast.LENGTH_SHORT).show()
+                                            } finally {
+                                                matchStatus = null
+                                            }
+                                        }
+                                    },
+                            )
+                        }
+                    }
+                    matchStatus?.let { Text(it, fontSize = 12.sp, color = LMuted, modifier = Modifier.padding(top = 4.dp)) }
+                }
+            }
+            Text("Cada wallpaper do bloqueio guarda o seu relógio.", fontSize = 11.sp, color = LMuted,
+                modifier = Modifier.padding(top = 8.dp))
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Panel {
+            Text("Desbloqueio", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Arrastar", "Dois toques", "Um toque").forEachIndexed { i, l ->
+                    FilterChip(selected = unlockMode == i, onClick = {
+                        unlockMode = i
+                        prefs.edit().putInt(Prefs.UNLOCK, i).apply()
+                    }, label = { Text(l) })
+                }
+            }
+            Text(
+                "Sem senha: desbloqueia na hora. Com digital/PIN: a Samsung pede a digital, " +
+                    "e se você encostar na digital direto, a tela some sozinha.",
+                fontSize = 12.sp, color = LMuted,
+            )
         }
 
         Spacer(Modifier.height(16.dp))
@@ -278,6 +364,7 @@ fun LockTab(tilt: TiltSensor) {
             Toggle("Mostrar data", style.showDate) { update(style.copy(showDate = it)) }
             Toggle("Mostrar bateria", style.showBattery) { update(style.copy(showBattery = it)) }
             Toggle("Sombra no texto", style.shadow) { update(style.copy(shadow = it)) }
+            Toggle("Relógio atrás do objeto da foto (profundidade)", style.behind) { update(style.copy(behind = it)) }
 
             TextButton(onClick = { update(ClockStyle()) }) { Text("Restaurar padrão", color = LAccent) }
         }

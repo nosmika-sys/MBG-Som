@@ -30,43 +30,51 @@ data class ClockStyle(
     val showBattery: Boolean = true,
     val shadow: Boolean = true,
     val depth: Float = 0.6f,       // quanto o relógio "flutua" sobre o wallpaper
+    val behind: Boolean = true,    // relógio atrás do objeto da foto (quando há camadas)
 ) {
-    fun save(p: SharedPreferences) {
+    fun save(p: SharedPreferences, prefix: String = "") {
         p.edit()
-            .putInt("clock_font", font)
-            .putFloat("clock_size", size)
-            .putBoolean("clock_auto", autoColor)
-            .putInt("clock_color", color)
-            .putFloat("clock_pos", posY)
-            .putInt("clock_align", align)
-            .putBoolean("clock_stacked", stacked)
-            .putBoolean("clock_24", h24)
-            .putBoolean("clock_sec", seconds)
-            .putBoolean("clock_date", showDate)
-            .putBoolean("clock_batt", showBattery)
-            .putBoolean("clock_shadow", shadow)
-            .putFloat("clock_depth", depth)
+            .putInt(prefix + "clock_font", font)
+            .putFloat(prefix + "clock_size", size)
+            .putBoolean(prefix + "clock_auto", autoColor)
+            .putInt(prefix + "clock_color", color)
+            .putFloat(prefix + "clock_pos", posY)
+            .putInt(prefix + "clock_align", align)
+            .putBoolean(prefix + "clock_stacked", stacked)
+            .putBoolean(prefix + "clock_24", h24)
+            .putBoolean(prefix + "clock_sec", seconds)
+            .putBoolean(prefix + "clock_date", showDate)
+            .putBoolean(prefix + "clock_batt", showBattery)
+            .putBoolean(prefix + "clock_shadow", shadow)
+            .putFloat(prefix + "clock_depth", depth)
+            .putBoolean(prefix + "clock_behind", behind)
             .apply()
     }
 
     companion object {
-        fun load(p: SharedPreferences): ClockStyle {
+        fun has(p: SharedPreferences, prefix: String) = p.contains(prefix + "clock_font")
+
+        fun load(p: SharedPreferences, prefix: String = ""): ClockStyle {
             val d = ClockStyle()
             return ClockStyle(
-                font = p.getInt("clock_font", d.font).coerceIn(0, CLOCK_FONTS.size - 1),
-                size = p.getFloat("clock_size", d.size),
-                autoColor = p.getBoolean("clock_auto", d.autoColor),
-                color = p.getInt("clock_color", d.color),
-                posY = p.getFloat("clock_pos", d.posY),
-                align = p.getInt("clock_align", d.align),
-                stacked = p.getBoolean("clock_stacked", d.stacked),
-                h24 = p.getBoolean("clock_24", d.h24),
-                seconds = p.getBoolean("clock_sec", d.seconds),
-                showDate = p.getBoolean("clock_date", d.showDate),
-                showBattery = p.getBoolean("clock_batt", d.showBattery),
-                shadow = p.getBoolean("clock_shadow", d.shadow),
-                depth = p.getFloat("clock_depth", d.depth),
+                font = p.getInt(prefix + "clock_font", d.font).coerceIn(0, CLOCK_FONTS.size - 1),
+                size = p.getFloat(prefix + "clock_size", d.size),
+                autoColor = p.getBoolean(prefix + "clock_auto", d.autoColor),
+                color = p.getInt(prefix + "clock_color", d.color),
+                posY = p.getFloat(prefix + "clock_pos", d.posY),
+                align = p.getInt(prefix + "clock_align", d.align),
+                stacked = p.getBoolean(prefix + "clock_stacked", d.stacked),
+                h24 = p.getBoolean(prefix + "clock_24", d.h24),
+                seconds = p.getBoolean(prefix + "clock_sec", d.seconds),
+                showDate = p.getBoolean(prefix + "clock_date", d.showDate),
+                showBattery = p.getBoolean(prefix + "clock_batt", d.showBattery),
+                shadow = p.getBoolean(prefix + "clock_shadow", d.shadow),
+                depth = p.getFloat(prefix + "clock_depth", d.depth),
+                behind = p.getBoolean(prefix + "clock_behind", d.behind),
             )
         }
     }
 }
+
+/** Prefixo para guardar o relógio de cada wallpaper do bloqueio. */
+fun clockPrefix(id: String?) = if (id.isNullOrBlank()) null else "w_${id}_"

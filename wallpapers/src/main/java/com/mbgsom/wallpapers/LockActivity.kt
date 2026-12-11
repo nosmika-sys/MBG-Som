@@ -13,6 +13,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -25,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.core.content.ContextCompat
@@ -158,9 +161,25 @@ private fun LockScreen(tilt: TiltSensor, onUnlock: () -> Unit) {
         }
     }
 
-    // arrastar para cima
+    // desbloqueio: arrastar sempre funciona; toque/dois toques conforme o ajuste
+    val unlockMode = remember { Prefs.unlock(prefs) }
     val drag = remember { Animatable(0f) }
+    val exit = remember { Animatable(0f) }
     val limit = hPx * 0.22f
+    fun unlockNow() {
+        scope.launch {
+            exit.animateTo(1f, tween(200))
+            onUnlock()
+            kotlinx.coroutines.delay(700)
+            exit.snapTo(0f)
+            drag.snapTo(0f)
+        }
+    }
+    val hint = when (unlockMode) {
+        1 -> "Toque duas vezes para desbloquear"
+        2 -> "Toque para desbloquear"
+        else -> "Arraste para cima para desbloquear"
+    }
     LockContent(
         scene = scene,
         style = style,
@@ -169,19 +188,28 @@ private fun LockScreen(tilt: TiltSensor, onUnlock: () -> Unit) {
         fy = fy,
         scale = 1f,
         battery = battery,
+        hint = hint,
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
                 translationY = drag.value
-                alpha = (1f + drag.value / (limit * 2f)).coerceIn(0.3f, 1f)
+                alpha = (1f + drag.value / (limit * 2f)).coerceIn(0.3f, 1f) * (1f - exit.value)
+                scaleX = 1f + 0.12f * exit.value
+                scaleY = 1f + 0.12f * exit.value
+            }
+            .pointerInput(unlockMode) {
+                val tap: (Offset) -> Unit = { unlockNow() }
+                detectTapGestures(
+                    onDoubleTap = tap.takeIf { unlockMode == 1 },
+                    onTap = tap.takeIf { unlockMode == 2 },
+                )
             }
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragEnd = {
                         scope.launch {
                             if (drag.value < -limit) {
-                                onUnlock()
-                                drag.animateTo(0f)
+                                unlockNow()
                             } else {
                                 drag.animateTo(0f)
                             }
