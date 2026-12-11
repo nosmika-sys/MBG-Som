@@ -55,6 +55,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import android.widget.Toast
@@ -128,7 +130,7 @@ fun LockTab(tilt: TiltSensor) {
     // prévia
     val dm = ctx.resources.displayMetrics
     val aspect = dm.widthPixels.toFloat() / dm.heightPixels.coerceAtLeast(1)
-    val previewWidth = 200.dp
+    val previewWidth = 250.dp
     val scale = previewWidth.value / LocalConfiguration.current.screenWidthDp.coerceAtLeast(1)
     val pw = (dm.widthPixels * scale).toInt().coerceAtLeast(1)
     val ph = (pw / aspect).toInt().coerceAtLeast(1)
@@ -167,6 +169,114 @@ fun LockTab(tilt: TiltSensor) {
         Text("Parallax + relógio do seu jeito", fontSize = 13.sp, color = LMuted, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(12.dp))
 
+        Spacer(Modifier.height(16.dp))
+        LockContent(
+            scene = scene,
+            style = style,
+            colors = colors,
+            fx = fx,
+            fy = fy,
+            scale = scale,
+            battery = if (lockType == 1) LockActivity.battery(ctx) else null,
+            showHint = lockType == 1,
+            hint = when (unlockMode) { 1 -> "Toque duas vezes para desbloquear"; 2 -> "Toque para desbloquear"; else -> "Arraste para cima para desbloquear" },
+            modifier = Modifier
+                .width(previewWidth)
+                .aspectRatio(aspect)
+                .clip(RoundedCornerShape(26.dp))
+                .border(BorderStroke(3.dp, Color(0xFF2A2A34)), RoundedCornerShape(26.dp))
+                .pointerInput(Unit) {
+                    // edição direta: arrastar move o relógio, dois dedos mudam o tamanho
+                    detectTransformGestures { centroid, pan, zoom, _ ->
+                        val h = size.height.toFloat().coerceAtLeast(1f)
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        val newAlign = when {
+                            centroid.x < w * 0.33f -> 0
+                            centroid.x > w * 0.67f -> 2
+                            else -> 1
+                        }
+                        update(
+                            style.copy(
+                                posY = (style.posY + pan.y / (h * 0.72f)).coerceIn(0f, 1f),
+                                size = (style.size * zoom).coerceIn(48f, 180f),
+                                align = if (kotlin.math.abs(pan.x) > kotlin.math.abs(pan.y)) newAlign else style.align,
+                            )
+                        )
+                    }
+                },
+        )
+        Text(
+            "Arraste o relógio para mover (para os lados muda o alinhamento) · dois dedos para aumentar",
+            fontSize = 11.sp, color = LMuted, modifier = Modifier.padding(top = 6.dp),
+        )
+        if (!hasImage) {
+            Text("Escolha um wallpaper na aba Wallpapers", fontSize = 12.sp, color = LMuted,
+                modifier = Modifier.padding(top = 6.dp))
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text("Relógio", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp))
+        Panel {
+            Label("Fonte")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CLOCK_FONTS.forEachIndexed { i, f ->
+                    FilterChip(
+                        selected = style.font == i,
+                        onClick = { update(style.copy(font = i)) },
+                        label = { Text(f.label, fontFamily = f.family, fontWeight = f.weight, fontSize = 15.sp) },
+                    )
+                }
+            }
+
+            Label("Tamanho: ${style.size.toInt()}")
+            Slider(value = style.size, onValueChange = { update(style.copy(size = it)) }, valueRange = 48f..180f)
+
+            Label("Cor")
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip(
+                    selected = style.autoColor,
+                    onClick = { update(style.copy(autoColor = true)) },
+                    label = { Text("Automática") },
+                )
+                val options = listOf(0xFFFFFFFF.toInt(), 0xFF141414.toInt()) + (colors?.swatches ?: emptyList())
+                options.distinct().forEach { c ->
+                    ColorDot(c, selected = !style.autoColor && style.color == c) {
+                        update(style.copy(autoColor = false, color = c))
+                    }
+                }
+            }
+            Text("As bolinhas coloridas são tiradas do wallpaper.", fontSize = 11.sp, color = LMuted)
+
+            Label("Posição na tela")
+            Slider(value = style.posY, onValueChange = { update(style.copy(posY = it)) }, valueRange = 0f..1f)
+
+            Label("Alinhamento")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Esquerda", "Centro", "Direita").forEachIndexed { i, l ->
+                    FilterChip(selected = style.align == i, onClick = { update(style.copy(align = i)) }, label = { Text(l) })
+                }
+            }
+
+            Label("Profundidade do relógio (parallax): ${(style.depth * 100).toInt()}%")
+            Slider(value = style.depth, onValueChange = { update(style.copy(depth = it)) }, valueRange = 0f..1.5f)
+
+            Toggle("24 horas", style.h24) { update(style.copy(h24 = it)) }
+            Toggle("Horas em cima dos minutos", style.stacked) { update(style.copy(stacked = it)) }
+            Toggle("Mostrar segundos", style.seconds) { update(style.copy(seconds = it)) }
+            Toggle("Mostrar data", style.showDate) { update(style.copy(showDate = it)) }
+            Toggle("Mostrar bateria", style.showBattery) { update(style.copy(showBattery = it)) }
+            Toggle("Sombra no texto", style.shadow) { update(style.copy(shadow = it)) }
+            Toggle("Relógio atrás do objeto da foto (profundidade)", style.behind) { update(style.copy(behind = it)) }
+
+            TextButton(onClick = { update(ClockStyle()) }) { Text("Restaurar padrão", color = LAccent) }
+        }
+
+        Spacer(Modifier.height(16.dp))
         Panel {
             Text("Tipo de bloqueio", color = Color.White, fontWeight = FontWeight.SemiBold)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -242,28 +352,6 @@ fun LockTab(tilt: TiltSensor) {
                 }
             }
             }
-        }
-
-        Spacer(Modifier.height(16.dp))
-        LockContent(
-            scene = scene,
-            style = style,
-            colors = colors,
-            fx = fx,
-            fy = fy,
-            scale = scale,
-            battery = if (lockType == 1) LockActivity.battery(ctx) else null,
-            showHint = lockType == 1,
-            hint = when (unlockMode) { 1 -> "Toque duas vezes para desbloquear"; 2 -> "Toque para desbloquear"; else -> "Arraste para cima para desbloquear" },
-            modifier = Modifier
-                .width(previewWidth)
-                .aspectRatio(aspect)
-                .clip(RoundedCornerShape(26.dp))
-                .border(BorderStroke(3.dp, Color(0xFF2A2A34)), RoundedCornerShape(26.dp)),
-        )
-        if (!hasImage) {
-            Text("Escolha um wallpaper na aba Wallpapers", fontSize = 12.sp, color = LMuted,
-                modifier = Modifier.padding(top = 6.dp))
         }
 
         Spacer(Modifier.height(16.dp))
@@ -351,67 +439,6 @@ fun LockTab(tilt: TiltSensor) {
             )
         }
 
-        Spacer(Modifier.height(16.dp))
-        Text("Relógio", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp))
-        Panel {
-            Label("Fonte")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CLOCK_FONTS.forEachIndexed { i, f ->
-                    FilterChip(
-                        selected = style.font == i,
-                        onClick = { update(style.copy(font = i)) },
-                        label = { Text(f.label, fontFamily = f.family, fontWeight = f.weight, fontSize = 15.sp) },
-                    )
-                }
-            }
-
-            Label("Tamanho: ${style.size.toInt()}")
-            Slider(value = style.size, onValueChange = { update(style.copy(size = it)) }, valueRange = 48f..180f)
-
-            Label("Cor")
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilterChip(
-                    selected = style.autoColor,
-                    onClick = { update(style.copy(autoColor = true)) },
-                    label = { Text("Automática") },
-                )
-                val options = listOf(0xFFFFFFFF.toInt(), 0xFF141414.toInt()) + (colors?.swatches ?: emptyList())
-                options.distinct().forEach { c ->
-                    ColorDot(c, selected = !style.autoColor && style.color == c) {
-                        update(style.copy(autoColor = false, color = c))
-                    }
-                }
-            }
-            Text("As bolinhas coloridas são tiradas do wallpaper.", fontSize = 11.sp, color = LMuted)
-
-            Label("Posição na tela")
-            Slider(value = style.posY, onValueChange = { update(style.copy(posY = it)) }, valueRange = 0f..1f)
-
-            Label("Alinhamento")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Esquerda", "Centro", "Direita").forEachIndexed { i, l ->
-                    FilterChip(selected = style.align == i, onClick = { update(style.copy(align = i)) }, label = { Text(l) })
-                }
-            }
-
-            Label("Profundidade do relógio (parallax): ${(style.depth * 100).toInt()}%")
-            Slider(value = style.depth, onValueChange = { update(style.copy(depth = it)) }, valueRange = 0f..1.5f)
-
-            Toggle("24 horas", style.h24) { update(style.copy(h24 = it)) }
-            Toggle("Horas em cima dos minutos", style.stacked) { update(style.copy(stacked = it)) }
-            Toggle("Mostrar segundos", style.seconds) { update(style.copy(seconds = it)) }
-            Toggle("Mostrar data", style.showDate) { update(style.copy(showDate = it)) }
-            Toggle("Mostrar bateria", style.showBattery) { update(style.copy(showBattery = it)) }
-            Toggle("Sombra no texto", style.shadow) { update(style.copy(shadow = it)) }
-            Toggle("Relógio atrás do objeto da foto (profundidade)", style.behind) { update(style.copy(behind = it)) }
-
-            TextButton(onClick = { update(ClockStyle()) }) { Text("Restaurar padrão", color = LAccent) }
-        }
         Spacer(Modifier.height(24.dp))
     }
 }

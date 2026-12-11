@@ -5,8 +5,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 
-/** Uma camada já desenhada. depth 0 = parada (fundo), 1 = mexe o máximo (frente). */
-class Layer(val bitmap: Bitmap, val depth: Float)
+/**
+ * Uma camada já desenhada. depth 0 = parada (fundo), 1 = mexe o máximo (frente).
+ * depthTop/depthBottom diferentes = profundidade em degradê (céu longe, chão perto),
+ * desenhada entortando a imagem suavemente, sem cortes.
+ */
+class Layer(val bitmap: Bitmap, val depth: Float, val depthTop: Float = depth, val depthBottom: Float = depth)
 
 /**
  * Conjunto de camadas prontas.
@@ -19,6 +23,8 @@ class Scene(
     private val margin: Int,
 ) {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val rows = 48
+    private val verts = FloatArray(2 * (rows + 1) * 2)
 
     val layerCount: Int get() = layers.size
 
@@ -40,9 +46,24 @@ class Scene(
         for (i in from until minOf(to, layers.size)) {
             val l = layers[i]
             if (l.bitmap.isRecycled) continue
-            val dx = -margin - x * margin * l.depth
-            val dy = -margin - y * margin * l.depth
-            canvas.drawBitmap(l.bitmap, dx, dy, paint)
+            if (l.depthTop == l.depthBottom) {
+                val dx = -margin - x * margin * l.depth
+                val dy = -margin - y * margin * l.depth
+                canvas.drawBitmap(l.bitmap, dx, dy, paint)
+            } else {
+                val bw = l.bitmap.width.toFloat()
+                val bh = l.bitmap.height.toFloat()
+                var k = 0
+                for (r in 0..rows) {
+                    val f = r.toFloat() / rows
+                    val d = l.depthTop + (l.depthBottom - l.depthTop) * f
+                    val ox = -margin - x * margin * d
+                    val oy = -margin - y * margin * d + f * bh
+                    verts[k++] = ox; verts[k++] = oy
+                    verts[k++] = ox + bw; verts[k++] = oy
+                }
+                canvas.drawBitmapMesh(l.bitmap, 1, rows, verts, 0, null, 0, paint)
+            }
         }
         canvas.restore()
     }

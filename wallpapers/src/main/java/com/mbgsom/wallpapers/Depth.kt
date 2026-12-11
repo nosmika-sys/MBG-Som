@@ -1,6 +1,10 @@
 package com.mbgsom.wallpapers
 
+import android.content.Context
 import android.graphics.Bitmap
+import com.google.android.gms.common.api.OptionalModuleApi
+import com.google.android.gms.common.moduleinstall.ModuleInstall
+import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
 import android.graphics.BitmapFactory
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
@@ -30,7 +34,25 @@ object Depth {
      * Cria a máscara. Devolve true se achou um objeto que vale separar.
      * onStatus recebe mensagens para mostrar na tela (ex.: baixando o modelo na 1ª vez).
      */
-    suspend fun makeMask(img: File, onStatus: (String) -> Unit = {}): Boolean = withContext(Dispatchers.Default) {
+    /** Último motivo de falha (para mostrar na tela). */
+    @Volatile var lastError: String? = null
+
+    /** Garante que o modelo do Google está baixado (no app fora da Play Store ele não baixa sozinho). */
+    private suspend fun ensureModel(ctx: Context, onStatus: (String) -> Unit) {
+        val api = (segmenter as Any) as? OptionalModuleApi ?: return
+        val client = ModuleInstall.getClient(ctx)
+        val ok = runCatching { client.areModulesAvailable(api).await().areModulesAvailable() }.getOrDefault(false)
+        if (ok) return
+        onStatus("Baixando o modelo de camadas do Google (só na 1ª vez)…")
+        runCatching { client.installModules(ModuleInstallRequest.newBuilder().addApi(api).build()).await() }
+        repeat(45) {
+            if (runCatching { client.areModulesAvailable(api).await().areModulesAvailable() }.getOrDefault(false)) return
+            delay(2000)
+        }
+    }
+
+    suspend fun makeMask(ctx: Context, img: File, onStatus: (String) -> Unit = {}): Boolean = withContext(Dispatchers.Default) {
+        lastError = null
         val out = maskFile(img)
         if (out.exists() && out.length() > 0) return@withContext true
 
@@ -45,19 +67,21 @@ object Depth {
         val small = Bitmap.createScaledBitmap(raw, WORK_W, h, true)
         if (small != raw) raw.recycle()
 
-        // na 1ª vez o Google Play baixa o modelo; tenta algumas vezes
+        ensureModel(ctx.applicationContext, onStatus)
         var result: com.google.mlkit.vision.segmentation.subject.SubjectSegmentationResult? = null
-        for (attempt in 0 until 8) {
+        for (attempt in 0 until 6) {
             try {
                 result = segmenter.process(InputImage.fromBitmap(small, 0)).await()
                 break
             } catch (e: Exception) {
-                onStatus("Baixando o modelo de camadas (só na 1ª vez)…")
-                delay(4000)
+                lastError = e.message ?: e.javaClass.simpleName
+                onStatus("Preparando o recorte… (tentativa ${attempt + 2})")
+                delay(3000)
             }
         }
         val mask = result?.foregroundConfidenceMask
         if (mask == null) {
+            if (lastError == null) lastError = "o Google não devolveu o recorte"
             small.recycle()
             return@withContext false
         }
@@ -81,6 +105,7 @@ object Depth {
         val ratio = covered.toFloat() / (w * hh)
         // objeto muito pequeno ou ocupando quase tudo: não vale separar
         if (ratio < 0.02f || ratio > 0.85f) {
+            lastError = if (ratio < 0.02f) "nenhum objeto em destaque na foto" else "o objeto ocupa a foto inteira"
             out.delete()
             return@withContext false
         }

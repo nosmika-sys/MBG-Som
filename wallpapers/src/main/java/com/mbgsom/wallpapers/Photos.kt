@@ -94,7 +94,7 @@ object Photos {
 
         val maskFile = Depth.maskFile(file)
         val mask = if (layered && maskFile.exists()) BitmapFactory.decodeFile(maskFile.path) else null
-        if (mask == null) return Scene(listOf(Layer(out, 1f)), w, h, m)
+        if (mask == null) return Scene(listOf(Layer(out, 1f, depthTop = 0.15f, depthBottom = 1f)), w, h, m)
 
         // máscara recortada igual à foto
         val mc = Bitmap.createBitmap(fw, fh, Bitmap.Config.ALPHA_8)
@@ -123,6 +123,6 @@ object Photos {
         Canvas(out).drawBitmap(blur, 0f, 0f, null)
         blur.recycle()
 
-        return Scene(listOf(Layer(out, 0.45f), Layer(fg, 1f)), w, h, m)
+        return Scene(listOf(Layer(out, 0.5f, depthTop = 0.15f, depthBottom = 0.7f), Layer(fg, 1f)), w, h, m)
     }
 }

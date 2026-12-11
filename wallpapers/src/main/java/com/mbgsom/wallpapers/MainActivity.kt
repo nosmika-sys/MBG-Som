@@ -458,8 +458,9 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
                 Wallhaven.download(wall, f) { progress = it }
                 if (Prefs.layers(prefs)) {
                     stage = "Separando camadas de profundidade…"
-                    val ok = Depth.makeMask(f) { stage = it }
-                    stage = if (ok) "3 camadas: fundo, relógio e objeto" else "Imagem sem objeto separável: 1 camada"
+                    val ok = Depth.makeMask(ctx, f) { stage = it }
+                    stage = if (ok) "Objeto separado: fundo, relógio e objeto em camadas"
+                    else "Profundidade pelo cenário (${Depth.lastError ?: "sem objeto"})"
                 }
                 file = f
                 scene = withContext(Dispatchers.Default) {
@@ -650,8 +651,8 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
                             val app = ctx.applicationContext
                             AppScope.launch {
                                 // cria as camadas dos wallpapers que já estão aplicados
-                                runCatching { Depth.makeMask(Photos.currentFile(app)) }
-                                runCatching { Depth.makeMask(Photos.lockFile(app)) }
+                                runCatching { Depth.makeMask(app, Photos.currentFile(app)) }
+                                runCatching { Depth.makeMask(app, Photos.lockFile(app)) }
                                 Prefs.of(app).edit()
                                     .putLong(Prefs.PHOTO, System.currentTimeMillis())
                                     .putLong(Prefs.LOCK_VER, System.currentTimeMillis())
