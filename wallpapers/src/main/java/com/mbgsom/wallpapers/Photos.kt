@@ -13,12 +13,24 @@ object Photos {
     /** Imagem aplicada como papel de parede. */
     fun currentFile(ctx: Context) = File(ctx.filesDir, "wallpaper.jpg")
 
+    /** Imagem própria da tela de bloqueio (quando não está ligada à tela inicial). */
+    fun lockFile(ctx: Context) = File(ctx.filesDir, "lock.jpg")
+
+    /** Qual imagem a tela de bloqueio usa agora. */
+    fun lockSource(ctx: Context): File {
+        val lf = lockFile(ctx)
+        return if (Prefs.link(Prefs.of(ctx)) || !lf.exists()) currentFile(ctx) else lf
+    }
+
+    fun setLock(ctx: Context, src: File) = copyAtomic(src, lockFile(ctx))
+
     /** Pasta das imagens baixadas para pré-visualizar. */
     fun previewDir(ctx: Context) = File(ctx.cacheDir, "preview")
 
     /** Copia a imagem escolhida para ser o papel de parede (troca de uma vez, sem arquivo pela metade). */
-    fun setCurrent(ctx: Context, src: File) {
-        val dest = currentFile(ctx)
+    fun setCurrent(ctx: Context, src: File) = copyAtomic(src, currentFile(ctx))
+
+    private fun copyAtomic(src: File, dest: File) {
         val tmp = File(dest.path + ".tmp")
         src.copyTo(tmp, overwrite = true)
         if (!tmp.renameTo(dest)) {

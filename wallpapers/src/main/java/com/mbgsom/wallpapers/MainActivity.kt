@@ -45,6 +45,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -97,9 +99,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tilt = TiltSensor(this) {}
+        LockService.sync(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = CardBg)) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Bg) { App(tilt) }
+                Surface(modifier = Modifier.fillMaxSize(), color = Bg) { Root(tilt) }
             }
         }
     }
@@ -107,6 +110,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         tilt.start()
+        ResumeTick.tick.intValue++
     }
 
     override fun onPause() {
@@ -142,9 +146,43 @@ private val SORTS = listOf(
     Sort("random", "Aleatório"),
 )
 
+@Composable
+fun Root(tilt: TiltSensor) {
+    var tab by remember { mutableIntStateOf(0) }
+    var selected by remember { mutableStateOf<Wall?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) {
+                when (tab) {
+                    0 -> GalleryTab(onSelect = { selected = it }, onSettings = { showSettings = true })
+                    else -> LockTab(tilt)
+                }
+            }
+            NavigationBar(containerColor = CardBg) {
+                NavigationBarItem(
+                    selected = tab == 0, onClick = { tab = 0 },
+                    icon = { Text("🖼", fontSize = 20.sp) }, label = { Text("Wallpapers") },
+                )
+                NavigationBarItem(
+                    selected = tab == 1, onClick = { tab = 1 },
+                    icon = { Text("🔒", fontSize = 20.sp) }, label = { Text("Bloqueio") },
+                )
+            }
+        }
+        val sel = selected
+        if (sel != null) {
+            BackHandler { selected = null }
+            DetailScreen(sel, tilt, onClose = { selected = null })
+        }
+        if (showSettings) SettingsDialog(tilt, onClose = { showSettings = false })
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun App(tilt: TiltSensor) {
+fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs.of(ctx) }
     val scope = rememberCoroutineScope()
@@ -164,9 +202,6 @@ fun App(tilt: TiltSensor) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var searchId by remember { mutableIntStateOf(0) }
-
-    var selected by remember { mutableStateOf<Wall?>(null) }
-    var showSettings by remember { mutableStateOf(false) }
 
     fun categories() = (if (general) "1" else "0") + (if (anime) "1" else "0") + (if (people) "1" else "0")
 
@@ -237,7 +272,7 @@ fun App(tilt: TiltSensor) {
                         Text("MBG Wallpapers", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         Text(if (isActive(ctx)) "Parallax ativo ✓" else "Wallpapers 4K com parallax", fontSize = 13.sp, color = Muted)
                     }
-                    TextButton(onClick = { showSettings = true }) { Text("Ajustes", color = Accent) }
+                    TextButton(onClick = onSettings) { Text("Ajustes", color = Accent) }
                 }
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
@@ -280,7 +315,7 @@ fun App(tilt: TiltSensor) {
                     .aspectRatio(9f / 19.3f)
                     .clip(RoundedCornerShape(14.dp))
                     .background(CardBg)
-                    .clickable { selected = w },
+                    .clickable { onSelect(w) },
             ) {
                 AsyncImage(
                     model = ImageRequest.Builder(ctx).data(w.thumb).crossfade(true).build(),
@@ -315,17 +350,9 @@ fun App(tilt: TiltSensor) {
             }
         }
     }
-
-    val sel = selected
-    if (sel != null) {
-        BackHandler { selected = null }
-        DetailScreen(sel, tilt, onClose = { selected = null })
-    }
-    if (showSettings) {
-        SettingsDialog(tilt, onClose = { showSettings = false })
-    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
     val ctx = LocalContext.current
@@ -337,6 +364,7 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
     var scene by remember(wall.id) { mutableStateOf<Scene?>(null) }
     var error by remember(wall.id) { mutableStateOf<String?>(null) }
     var lockToo by remember { mutableStateOf(false) }
+    var target by remember { mutableIntStateOf(2) } // 0 inicial, 1 bloqueio MBG, 2 as duas
     var applying by remember { mutableStateOf(false) }
 
     var fx by remember { mutableFloatStateOf(0f) }
@@ -411,9 +439,15 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
                 else -> Text("Incline o celular para ver o efeito", color = Muted, fontSize = 13.sp)
             }
             Spacer(Modifier.height(8.dp))
+            Text("Aplicar em:", color = Color.White, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Tela inicial", "Bloqueio", "As duas").forEachIndexed { i, label ->
+                    FilterChip(selected = target == i, onClick = { target = i }, label = { Text(label) })
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { lockToo = !lockToo }) {
                 Checkbox(checked = lockToo, onCheckedChange = { lockToo = it })
-                Text("Também na tela de bloqueio (sem movimento)", color = Color.White, fontSize = 13.sp)
+                Text("Também no bloqueio da Samsung (imagem parada)", color = Color.White, fontSize = 13.sp)
             }
             Button(
                 enabled = file != null && s != null && !applying,
@@ -424,18 +458,24 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) {
-                                Photos.setCurrent(ctx, f)
+                                if (target != 1) Photos.setCurrent(ctx, f)
+                                if (target == 1) Photos.setLock(ctx, f)
                                 if (lockToo) {
                                     FileInputStream(f).use {
                                         WallpaperManager.getInstance(ctx).setStream(it, null, true, WallpaperManager.FLAG_LOCK)
                                     }
                                 }
                             }
-                            prefs.edit().putLong(Prefs.PHOTO, System.currentTimeMillis()).apply()
-                            if (isActive(ctx)) {
-                                Toast.makeText(ctx, "Papel de parede aplicado!", Toast.LENGTH_SHORT).show()
-                            } else {
-                                openLivePicker(ctx)
+                            val ed = prefs.edit().putLong(Prefs.LOCK_VER, System.currentTimeMillis())
+                            if (target != 1) ed.putLong(Prefs.PHOTO, System.currentTimeMillis())
+                            if (target == 2) ed.putBoolean(Prefs.LINK, true)
+                            if (target == 1) ed.putBoolean(Prefs.LINK, false)
+                            ed.apply()
+                            when {
+                                target != 1 && !isActive(ctx) -> openLivePicker(ctx)
+                                target != 0 && !Prefs.lockOn(prefs) ->
+                                    Toast.makeText(ctx, "Aplicado! Ative a tela de bloqueio na aba Bloqueio.", Toast.LENGTH_LONG).show()
+                                else -> Toast.makeText(ctx, "Aplicado!", Toast.LENGTH_SHORT).show()
                             }
                         } catch (e: Exception) {
                             Toast.makeText(ctx, "Erro: ${e.message}", Toast.LENGTH_LONG).show()
