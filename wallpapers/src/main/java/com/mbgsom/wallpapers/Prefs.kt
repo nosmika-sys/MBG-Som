@@ -16,6 +16,8 @@ object Prefs {
     const val LOCK_ID = "lock_id"
     const val UNLOCK = "unlock_mode"    // 0 arrastar, 1 dois toques, 2 um toque
     const val LAYERS = "layers"
+    const val WALL_CLOCK = "wall_clock"   // relógio MBG desenhado no wallpaper do bloqueio da Samsung
+    const val LOCK_TYPE = "lock_type"     // 0 bloqueio da Samsung com wallpaper MBG, 1 tela MBG por cima
 
     fun of(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences("mbg_wallpapers", Context.MODE_PRIVATE)
@@ -28,6 +30,8 @@ object Prefs {
     fun link(p: SharedPreferences): Boolean = lockMode(p) == 0
     fun unlock(p: SharedPreferences): Int = p.getInt(UNLOCK, 1)
     fun layers(p: SharedPreferences): Boolean = p.getBoolean(LAYERS, true)
+    fun wallClock(p: SharedPreferences): Boolean = p.getBoolean(WALL_CLOCK, true)
+    fun lockType(p: SharedPreferences): Int = p.getInt(LOCK_TYPE, if (p.getBoolean(LOCK_ON, false)) 1 else 0)
     fun homeId(p: SharedPreferences): String? = p.getString(HOME_ID, null)
     /** id (wallhaven) do wallpaper que está no bloqueio agora. */
     fun lockId(p: SharedPreferences): String? = if (link(p)) homeId(p) else p.getString(LOCK_ID, null)

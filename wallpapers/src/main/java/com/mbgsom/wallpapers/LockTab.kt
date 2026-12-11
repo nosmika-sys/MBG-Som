@@ -31,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -97,6 +98,8 @@ fun LockTab(tilt: TiltSensor) {
     val scope = rememberCoroutineScope()
 
     var enabled by remember { mutableStateOf(Prefs.lockOn(prefs)) }
+    var lockType by remember { mutableIntStateOf(Prefs.lockType(prefs)) }
+    var wallClock by remember { mutableStateOf(Prefs.wallClock(prefs)) }
     var mode by remember { mutableIntStateOf(Prefs.lockMode(prefs)) }
     var unlockMode by remember { mutableIntStateOf(Prefs.unlock(prefs)) }
     var reload by remember { mutableIntStateOf(0) }
@@ -165,6 +168,46 @@ fun LockTab(tilt: TiltSensor) {
         Spacer(Modifier.height(12.dp))
 
         Panel {
+            Text("Tipo de bloqueio", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Samsung + MBG (digital direta)", "Tela MBG por cima").forEachIndexed { i, l ->
+                    FilterChip(selected = lockType == i, onClick = {
+                        lockType = i
+                        prefs.edit().putInt(Prefs.LOCK_TYPE, i).apply()
+                        if (i == 0 && enabled) {
+                            enabled = false
+                            prefs.edit().putBoolean(Prefs.LOCK_ON, false).apply()
+                            LockService.sync(ctx)
+                        }
+                    }, label = { Text(l) })
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            if (lockType == 0) {
+                Text(
+                    "O wallpaper MBG (parallax, camadas e relógio MBG) fica dentro do bloqueio da própria Samsung. " +
+                        "A digital na tela desbloqueia direto, e ao abrir a imagem passa para a da tela inicial.",
+                    fontSize = 12.sp, color = LMuted,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Como ativar: toque abaixo e, na tela da Samsung, escolha \"Tela inicial e tela de bloqueio\".",
+                    fontSize = 12.sp, color = Color.White,
+                )
+                Spacer(Modifier.height(6.dp))
+                Button(onClick = { openLivePickerFromLock(ctx) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Aplicar no bloqueio e na tela inicial")
+                }
+                Toggle("Desenhar o relógio MBG no bloqueio", wallClock) {
+                    wallClock = it
+                    prefs.edit().putBoolean(Prefs.WALL_CLOCK, it).apply()
+                }
+                Text(
+                    "A Samsung também mostra o relógio dela. Para não ficar duplicado, desligue este ou " +
+                        "deixe o da Samsung pequeno em Configurações > Tela de bloqueio > Editar.",
+                    fontSize = 11.sp, color = LMuted,
+                )
+            } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Ativar tela de bloqueio MBG", color = Color.White, fontWeight = FontWeight.SemiBold)
@@ -198,6 +241,7 @@ fun LockTab(tilt: TiltSensor) {
                     Text("Testar agora")
                 }
             }
+            }
         }
 
         Spacer(Modifier.height(16.dp))
@@ -208,8 +252,8 @@ fun LockTab(tilt: TiltSensor) {
             fx = fx,
             fy = fy,
             scale = scale,
-            battery = LockActivity.battery(ctx),
-            showHint = true,
+            battery = if (lockType == 1) LockActivity.battery(ctx) else null,
+            showHint = lockType == 1,
             hint = when (unlockMode) { 1 -> "Toque duas vezes para desbloquear"; 2 -> "Toque para desbloquear"; else -> "Arraste para cima para desbloquear" },
             modifier = Modifier
                 .width(previewWidth)
@@ -290,7 +334,7 @@ fun LockTab(tilt: TiltSensor) {
         }
 
         Spacer(Modifier.height(16.dp))
-        Panel {
+        if (lockType == 1) Panel {
             Text("Desbloqueio", color = Color.White, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Arrastar", "Dois toques", "Um toque").forEachIndexed { i, l ->
@@ -420,4 +464,14 @@ private fun ColorDot(color: Int, selected: Boolean, onClick: () -> Unit) {
             .border(BorderStroke(if (selected) 3.dp else 1.dp, if (selected) LAccent else Color(0x55FFFFFF)), CircleShape)
             .clickable(onClick = onClick),
     )
+}
+
+private fun openLivePickerFromLock(ctx: Context) {
+    val i = Intent(android.app.WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(
+        android.app.WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+        android.content.ComponentName(ctx, ParallaxWallpaperService::class.java),
+    )
+    runCatching { ctx.startActivity(i) }.onFailure {
+        runCatching { ctx.startActivity(Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)) }
+    }
 }
