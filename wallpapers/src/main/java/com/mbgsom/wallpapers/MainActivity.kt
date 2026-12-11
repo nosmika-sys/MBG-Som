@@ -495,7 +495,9 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
                 val f = File(Photos.previewDir(ctx), "${wall.id}.img")
                 Photos.cleanPreviews(ctx, f)
                 Wallhaven.download(wall, f) { progress = it }
-                if (Prefs.layers(prefs)) {
+                if (!Prefs.layers(prefs)) {
+                    stage = "Camadas desligadas — ligue em Ajustes > Camadas de profundidade"
+                } else {
                     stage = "Separando camadas de profundidade…"
                     val ok = Depth.makeMask(ctx, f) { stage = it }
                     stage = if (ok) "Objeto separado: fundo, relógio e objeto em camadas"
