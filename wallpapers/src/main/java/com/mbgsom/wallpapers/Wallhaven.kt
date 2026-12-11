@@ -22,9 +22,9 @@ class WallPage(val items: List<Wall>, val page: Int, val lastPage: Int, val seed
 
 /** Busca wallpapers no wallhaven.cc (somente conteúdo livre para todos os públicos). */
 object Wallhaven {
-    private const val UA = "MBGWallpapers/1.0 (Android)"
+    private const val UA = "android:com.mbgsom.wallpapers:v1.0 (MBG Wallpapers)"
 
-    private fun open(url: String): HttpURLConnection {
+    internal fun open(url: String): HttpURLConnection {
         var u = URL(url)
         repeat(5) {
             val c = u.openConnection() as HttpURLConnection

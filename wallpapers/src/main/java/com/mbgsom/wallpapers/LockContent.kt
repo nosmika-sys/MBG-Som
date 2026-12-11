@@ -51,6 +51,7 @@ fun LockContent(
     modifier: Modifier = Modifier,
     showHint: Boolean = true,
     hint: String = "Arraste para cima para desbloquear",
+    fingerprintY: Float? = null,
 ) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(style.seconds) {
@@ -138,6 +139,29 @@ fun LockContent(
                 val s = scene
                 if (s != null) drawIntoCanvas {
                     s.draw(it.nativeCanvas, fx, fy, size.width.toInt(), size.height.toInt(), from = 1, clear = false)
+                }
+            }
+        }
+
+        if (fingerprintY != null) {
+            val ring = clockColor.copy(alpha = 0.85f)
+            Canvas(Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val cy = size.height * fingerprintY
+                val r = 26.dp.toPx() * scale
+                val st = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx() * scale)
+                drawCircle(Color(0x33000000), radius = r * 1.25f, center = Offset(cx, cy))
+                drawCircle(ring, radius = r, center = Offset(cx, cy), style = st)
+                for (k in 1..3) {
+                    val rr = r * (0.25f + 0.2f * k)
+                    drawArc(
+                        ring, startAngle = 200f, sweepAngle = 140f, useCenter = false,
+                        topLeft = Offset(cx - rr, cy - rr), size = androidx.compose.ui.geometry.Size(rr * 2, rr * 2), style = st,
+                    )
+                    drawArc(
+                        ring, startAngle = 20f, sweepAngle = 140f, useCenter = false,
+                        topLeft = Offset(cx - rr, cy - rr), size = androidx.compose.ui.geometry.Size(rr * 2, rr * 2), style = st,
+                    )
                 }
             }
         }

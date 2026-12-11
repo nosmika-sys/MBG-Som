@@ -17,18 +17,20 @@ object Prefs {
     const val UNLOCK = "unlock_mode"    // 0 arrastar, 1 dois toques, 2 um toque
     const val LAYERS = "layers"
     const val WALL_CLOCK = "wall_clock"   // relógio MBG desenhado no wallpaper do bloqueio da Samsung
+    const val FP_Y = "fp_y"               // altura do sensor de digital (fração da tela)
     const val LOCK_TYPE = "lock_type"     // 0 bloqueio da Samsung com wallpaper MBG, 1 tela MBG por cima
 
     fun of(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences("mbg_wallpapers", Context.MODE_PRIVATE)
 
     fun intensity(p: SharedPreferences): Float = p.getFloat(INTENSITY, 1f)
-    fun recenter(p: SharedPreferences): Float = p.getFloat(RECENTER, 0.8f)
+    fun recenter(p: SharedPreferences): Float = p.getFloat(RECENTER, 0.5f)
     fun scroll(p: SharedPreferences): Boolean = p.getBoolean(SCROLL, true)
     fun lockMode(p: SharedPreferences): Int =
         p.getInt(LOCK_MODE, if (p.getBoolean(LINK, true)) 0 else 2)
     fun link(p: SharedPreferences): Boolean = lockMode(p) == 0
-    fun unlock(p: SharedPreferences): Int = p.getInt(UNLOCK, 1)
+    fun unlock(p: SharedPreferences): Int = p.getInt(UNLOCK, 3)
+    fun fpY(p: SharedPreferences): Float = p.getFloat(FP_Y, 0.835f)
     fun layers(p: SharedPreferences): Boolean = p.getBoolean(LAYERS, true)
     fun wallClock(p: SharedPreferences): Boolean = p.getBoolean(WALL_CLOCK, true)
     fun lockType(p: SharedPreferences): Int = p.getInt(LOCK_TYPE, if (p.getBoolean(LOCK_ON, false)) 1 else 0)

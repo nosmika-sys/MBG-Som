@@ -61,7 +61,7 @@ class TiltSensor(context: Context, private val onChange: () -> Unit) : SensorEve
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     companion object {
-        /** Ângulo (rad) que leva o efeito ao máximo: ~25°. */
-        private const val MAX_ANGLE = 0.45f
+        /** Ângulo (rad) que leva o efeito ao máximo: ~17°. */
+        private const val MAX_ANGLE = 0.3f
     }
 }

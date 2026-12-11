@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -175,7 +176,18 @@ private fun LockScreen(tilt: TiltSensor, onUnlock: () -> Unit) {
             drag.snapTo(0f)
         }
     }
+    val fpY = remember { Prefs.fpY(prefs) }
+    fun unlockFingerprint() {
+        // chama o desbloqueio da Samsung na hora, com o dedo ainda no sensor
+        onUnlock()
+        scope.launch {
+            exit.animateTo(1f, tween(200))
+            kotlinx.coroutines.delay(900)
+            exit.snapTo(0f)
+        }
+    }
     val hint = when (unlockMode) {
+        3 -> "Encoste na digital para desbloquear"
         1 -> "Toque duas vezes para desbloquear"
         2 -> "Toque para desbloquear"
         else -> "Arraste para cima para desbloquear"
@@ -189,6 +201,7 @@ private fun LockScreen(tilt: TiltSensor, onUnlock: () -> Unit) {
         scale = 1f,
         battery = battery,
         hint = hint,
+        fingerprintY = if (unlockMode == 3) fpY else null,
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
@@ -199,7 +212,15 @@ private fun LockScreen(tilt: TiltSensor, onUnlock: () -> Unit) {
             }
             .pointerInput(unlockMode) {
                 val tap: (Offset) -> Unit = { unlockNow() }
+                val radius = 70.dp.toPx()
+                val box = size
                 detectTapGestures(
+                    onPress = { pos ->
+                        if (unlockMode == 3 &&
+                            kotlin.math.abs(pos.x - box.width / 2f) < radius &&
+                            kotlin.math.abs(pos.y - box.height * fpY) < radius
+                        ) unlockFingerprint()
+                    },
                     onDoubleTap = tap.takeIf { unlockMode == 1 },
                     onTap = tap.takeIf { unlockMode == 2 },
                 )

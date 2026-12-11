@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -148,12 +149,25 @@ fun LockTab(tilt: TiltSensor) {
     }
     var fx by remember { mutableFloatStateOf(0f) }
     var fy by remember { mutableFloatStateOf(0f) }
+    var demoStart by remember { mutableLongStateOf(0L) }
+    var fpY by remember { mutableFloatStateOf(Prefs.fpY(prefs)) }
     LaunchedEffect(Unit) {
         while (true) {
             withFrameNanos { }
-            fx += (tilt.x - fx) * 0.16f
-            fy += (tilt.y - fy) * 0.16f
+            val (tx, ty) = demoTarget(demoStart) ?: (tilt.x to tilt.y)
+            fx += (tx - fx) * 0.16f
+            fy += (ty - fy) * 0.16f
         }
+    }
+    // o wallpaper MBG está mesmo no bloqueio da Samsung? (Android 14+)
+    val mbgOnLock: Boolean? = remember(tick) {
+        if (Build.VERSION.SDK_INT < 34) null else runCatching {
+            val wm = android.app.WallpaperManager.getInstance(ctx)
+            val info = android.app.WallpaperManager::class.java
+                .getMethod("getWallpaperInfo", Int::class.javaPrimitiveType)
+                .invoke(wm, android.app.WallpaperManager.FLAG_LOCK) as android.app.WallpaperInfo?
+            info?.packageName == ctx.packageName
+        }.getOrNull()
     }
 
     Column(
@@ -179,7 +193,8 @@ fun LockTab(tilt: TiltSensor) {
             scale = scale,
             battery = if (lockType == 1) LockActivity.battery(ctx) else null,
             showHint = lockType == 1,
-            hint = when (unlockMode) { 1 -> "Toque duas vezes para desbloquear"; 2 -> "Toque para desbloquear"; else -> "Arraste para cima para desbloquear" },
+            hint = when (unlockMode) { 3 -> "Encoste na digital para desbloquear"; 1 -> "Toque duas vezes para desbloquear"; 2 -> "Toque para desbloquear"; else -> "Arraste para cima para desbloquear" },
+            fingerprintY = if (lockType == 1 && unlockMode == 3) fpY else null,
             modifier = Modifier
                 .width(previewWidth)
                 .aspectRatio(aspect)
@@ -209,6 +224,7 @@ fun LockTab(tilt: TiltSensor) {
             "Arraste o relógio para mover (para os lados muda o alinhamento) · dois dedos para aumentar",
             fontSize = 11.sp, color = LMuted, modifier = Modifier.padding(top = 6.dp),
         )
+        TextButton(onClick = { demoStart = System.currentTimeMillis() }) { Text("▶ Demonstrar as camadas", color = LAccent) }
         if (!hasImage) {
             Text("Escolha um wallpaper na aba Wallpapers", fontSize = 12.sp, color = LMuted,
                 modifier = Modifier.padding(top = 6.dp))
@@ -307,6 +323,16 @@ fun LockTab(tilt: TiltSensor) {
                 Spacer(Modifier.height(6.dp))
                 Button(onClick = { openLivePickerFromLock(ctx) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Aplicar no bloqueio e na tela inicial")
+                }
+                when (mbgOnLock) {
+                    true -> Text("✓ O wallpaper MBG está no bloqueio da Samsung", fontSize = 12.sp, color = Color(0xFF5BE38C))
+                    false -> Text(
+                        "! O bloqueio da Samsung NÃO está usando o MBG (por isso o relógio não muda). " +
+                            "Toque em Aplicar e escolha \"Tela inicial e tela de bloqueio\". Se a Samsung não oferecer " +
+                            "essa opção, use \"Tela MBG por cima\" com a opção Digital.",
+                        fontSize = 12.sp, color = Color(0xFFFFB74D),
+                    )
+                    null -> {}
                 }
                 Toggle("Desenhar o relógio MBG no bloqueio", wallClock) {
                     wallClock = it
@@ -424,19 +450,31 @@ fun LockTab(tilt: TiltSensor) {
         Spacer(Modifier.height(16.dp))
         if (lockType == 1) Panel {
             Text("Desbloqueio", color = Color.White, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Arrastar", "Dois toques", "Um toque").forEachIndexed { i, l ->
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Arrastar", "Dois toques", "Um toque", "Digital").forEachIndexed { i, l ->
                     FilterChip(selected = unlockMode == i, onClick = {
                         unlockMode = i
                         prefs.edit().putInt(Prefs.UNLOCK, i).apply()
                     }, label = { Text(l) })
                 }
             }
-            Text(
-                "Sem senha: desbloqueia na hora. Com digital/PIN: a Samsung pede a digital, " +
-                    "e se você encostar na digital direto, a tela some sozinha.",
-                fontSize = 12.sp, color = LMuted,
-            )
+            if (unlockMode == 3) {
+                Text(
+                    "Mostra um ícone de digital em cima do sensor. Ao encostar, o app chama o desbloqueio da Samsung " +
+                        "na hora e o sensor já lê o seu dedo — é só manter o dedo.",
+                    fontSize = 12.sp, color = LMuted,
+                )
+                Label("Altura do ícone (alinhe com o sensor): ${(fpY * 100).toInt()}%")
+                Slider(value = fpY, onValueChange = {
+                    fpY = it
+                    prefs.edit().putFloat(Prefs.FP_Y, it).apply()
+                }, valueRange = 0.7f..0.95f)
+            } else {
+                Text(
+                    "Sem senha: desbloqueia na hora. Com digital/PIN: a Samsung pede a digital.",
+                    fontSize = 12.sp, color = LMuted,
+                )
+            }
         }
 
         Spacer(Modifier.height(24.dp))

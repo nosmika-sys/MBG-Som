@@ -34,6 +34,7 @@ object LockLink {
 
     /** Wallpapers parecidos com o da tela inicial (mesmo estilo, cores e tema). */
     suspend fun similar(homeId: String): List<Wall> {
+        if (homeId.startsWith("r_")) return emptyList() // combinações só para imagens do Wallhaven
         val r = Wallhaven.search("like:$homeId", "relevance", "111", true, 1, null).items
             .filter { it.id != homeId }
         if (r.isNotEmpty()) return r

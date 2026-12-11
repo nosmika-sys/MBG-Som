@@ -65,6 +65,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -217,6 +218,10 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
     var color by remember { mutableStateOf<String?>(null) }
     var range by remember { mutableStateOf("1y") }
     var portraitOnly by remember { mutableStateOf(false) }
+    var source by remember { mutableIntStateOf(0) }   // 0 Wallhaven, 1 Reddit
+    var sub by remember { mutableStateOf(Reddit.SUBS[0].first) }
+    var rsort by remember { mutableStateOf("top:month") }
+    var after by remember { mutableStateOf<String?>(null) }
 
     val walls = remember { mutableStateListOf<Wall>() }
     var page by remember { mutableIntStateOf(0) }
@@ -241,15 +246,26 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
             // busca mais páginas se o filtro "em pé" deixar poucos resultados
             var added = 0
             var tries = 0
-            while (added < 12 && tries < 4 && page < lastPage) {
-                val q = query.ifBlank { topic }
-                val r = Wallhaven.search(q, sorting, categories(), only4k, page + 1, seed, color, range, portraitOnly)
-                if (myId != searchId) return
-                page = r.page
-                lastPage = r.lastPage
-                if (r.seed != null) seed = r.seed
+            while (added < 12 && tries < (if (source == 1) 3 else 4) && page < lastPage) {
+                val items: List<Wall>
+                if (source == 1) {
+                    val (list, next) = Reddit.list(sub, rsort, if (page == 0) null else after, only4k, portraitOnly)
+                    if (myId != searchId) return
+                    after = next
+                    page += 1
+                    lastPage = if (next == null) page else page + 1
+                    items = list
+                } else {
+                    val q = query.ifBlank { topic }
+                    val r = Wallhaven.search(q, sorting, categories(), only4k, page + 1, seed, color, range, portraitOnly)
+                    if (myId != searchId) return
+                    page = r.page
+                    lastPage = r.lastPage
+                    if (r.seed != null) seed = r.seed
+                    items = r.items
+                }
                 val known = walls.map { it.id }.toHashSet()
-                val fresh = r.items.filter { it.id !in known }
+                val fresh = items.filter { it.id !in known }
                 walls.addAll(fresh)
                 added += fresh.size
                 tries++
@@ -299,6 +315,12 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
                     TextButton(onClick = onSettings) { Text("Ajustes", color = Accent) }
                 }
                 Spacer(Modifier.height(10.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Wallhaven", "Reddit (celular)").forEachIndexed { i, l ->
+                        FilterChip(selected = source == i, onClick = { source = i; newSearch() }, label = { Text("Fonte: $l") })
+                    }
+                }
+                if (source == 0) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -360,14 +382,28 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
                         )
                     }
                 }
+                } else {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Reddit.SUBS.forEach { (k, l) ->
+                            FilterChip(selected = sub == k, onClick = { sub = k; newSearch() }, label = { Text(l) })
+                        }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Reddit.SORTS.forEach { (k, l) ->
+                            FilterChip(selected = rsort == k, onClick = { rsort = k; newSearch() }, label = { Text(l) })
+                        }
+                    }
+                }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = !portraitOnly, onClick = { portraitOnly = !portraitOnly; newSearch() },
                         label = { Text(if (portraitOnly) "Só em pé" else "Em pé + deitadas (cortadas)") })
                     FilterChip(selected = only4k, onClick = { only4k = !only4k; newSearch() },
                         label = { Text(if (only4k) "Somente 4K" else "QHD+ ou maior") })
+if (source == 0) {
                     FilterChip(selected = general, onClick = { if (anime || people) { general = !general; newSearch() } }, label = { Text("Geral") })
                     FilterChip(selected = anime, onClick = { if (general || people) { anime = !anime; newSearch() } }, label = { Text("Anime") })
                     FilterChip(selected = people, onClick = { if (general || anime) { people = !people; newSearch() } }, label = { Text("Pessoas") })
+                    }
                 }
             }
         }
@@ -434,11 +470,13 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
 
     var fx by remember { mutableFloatStateOf(0f) }
     var fy by remember { mutableFloatStateOf(0f) }
+    var demoStart by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) {
             withFrameNanos { }
-            fx += (tilt.x - fx) * 0.16f
-            fy += (tilt.y - fy) * 0.16f
+            val (tx, ty) = demoTarget(demoStart) ?: (tilt.x to tilt.y)
+            fx += (tx - fx) * 0.16f
+            fy += (ty - fy) * 0.16f
         }
     }
 
@@ -490,6 +528,11 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
             modifier = Modifier.align(Alignment.TopStart).padding(top = 28.dp, start = 8.dp)
                 .background(Color(0x88000000), RoundedCornerShape(20.dp)),
         ) { Text("‹ Voltar", color = Color.White) }
+        TextButton(
+            onClick = { demoStart = System.currentTimeMillis() },
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 8.dp)
+                .background(Color(0x88000000), RoundedCornerShape(20.dp)),
+        ) { Text("▶ Demonstrar", color = Color.White) }
 
         Column(
             Modifier
@@ -498,7 +541,7 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
                 .background(Color(0xCC0B0B10))
                 .padding(horizontal = 18.dp, vertical = 14.dp),
         ) {
-            Text("${wall.width} × ${wall.height} · ${mb(wall.fileSize)}", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text("${wall.width} × ${wall.height}" + if (wall.fileSize > 0) " · ${mb(wall.fileSize)}" else "", color = Color.White, fontWeight = FontWeight.SemiBold)
             val e = error
             when {
                 e != null -> Text(e, color = Color(0xFFFF8A80), fontSize = 13.sp)
@@ -697,8 +740,17 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("Imagens: wallhaven.cc", fontSize = 11.sp, color = Muted)
+                Text("Imagens: wallhaven.cc e reddit.com", fontSize = 11.sp, color = Muted)
             }
         },
     )
+}
+
+/** Movimento automático para mostrar as camadas sem precisar inclinar o celular. */
+fun demoTarget(start: Long): Pair<Float, Float>? {
+    if (start == 0L) return null
+    val t = (System.currentTimeMillis() - start) / 1000f
+    if (t > 4f) return null
+    val a = t * 2f * Math.PI.toFloat() / 1.6f
+    return kotlin.math.sin(a) * 0.95f to kotlin.math.sin(a * 0.5f) * 0.45f
 }

@@ -60,7 +60,7 @@ object Photos {
      */
     fun loadScene(file: File, w: Int, h: Int, intensity: Float, layered: Boolean = true): Scene? {
         if (!file.exists() || w <= 0 || h <= 0) return null
-        val m = (0.06f * w * intensity).toInt().coerceAtLeast(2)
+        val m = (0.08f * w * intensity).toInt().coerceAtLeast(2)
         val fw = w + 2 * m
         val fh = h + 2 * m
 
@@ -94,7 +94,7 @@ object Photos {
 
         val maskFile = Depth.maskFile(file)
         val mask = if (layered && maskFile.exists()) BitmapFactory.decodeFile(maskFile.path) else null
-        if (mask == null) return Scene(listOf(Layer(out, 1f, depthTop = 0.15f, depthBottom = 1f)), w, h, m)
+        if (mask == null) return Scene(listOf(Layer(out, 1f, depthTop = -0.5f, depthBottom = 1f)), w, h, m)
 
         // máscara recortada igual à foto
         val mc = Bitmap.createBitmap(fw, fh, Bitmap.Config.ALPHA_8)
@@ -114,15 +114,41 @@ object Photos {
         for (dx in -1..1) for (dy in -1..1) dc.drawBitmap(mc, dx * d, dy * d, null)
         mc.recycle()
 
-        // fundo: onde estava o objeto vira um borrão das cores ao redor
-        val tiny = Bitmap.createScaledBitmap(out, maxOf(4, fw / 48), maxOf(4, fh / 48), true)
-        val blur = Bitmap.createScaledBitmap(tiny, fw, fh, true).copy(Bitmap.Config.ARGB_8888, true)
-        tiny.recycle()
-        Canvas(blur).drawBitmap(dil, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+        // fundo: preenche onde estava o objeto com as cores do cenário ao redor (push-pull),
+        // para não aparecer "fantasma" do objeto quando ele se mexe
+        val bg = out
+        Canvas(bg).drawBitmap(dil, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
         dil.recycle()
-        Canvas(out).drawBitmap(blur, 0f, 0f, null)
-        blur.recycle()
+        val levels = ArrayList<Bitmap>()
+        levels += bg
+        var cur = bg
+        while (cur.width > 6 && cur.height > 6) {
+            val nxt = Bitmap.createScaledBitmap(cur, maxOf(1, cur.width / 2), maxOf(1, cur.height / 2), true)
+            levels += nxt
+            cur = nxt
+        }
+        val avg = Bitmap.createScaledBitmap(cur, 1, 1, true)
+        val c = avg.getPixel(0, 0) or 0xFF000000.toInt()
+        avg.recycle()
+        val top = if (cur.isMutable) cur else cur.copy(Bitmap.Config.ARGB_8888, true).also { levels[levels.size - 1] = it; if (it !== cur) cur.recycle() }
+        Canvas(top).drawColor(c, PorterDuff.Mode.DST_OVER)
+        val under = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER) }
+        for (i in levels.size - 2 downTo 0) {
+            var lv = levels[i]
+            if (!lv.isMutable) {
+                val mcopy = lv.copy(Bitmap.Config.ARGB_8888, true)
+                lv.recycle()
+                lv = mcopy
+                levels[i] = lv
+            }
+            val up = Bitmap.createScaledBitmap(levels[i + 1], lv.width, lv.height, true)
+            Canvas(lv).drawBitmap(up, 0f, 0f, under)
+            if (up !== levels[i + 1]) up.recycle()
+            levels[i + 1].recycle()
+        }
+        val filled = levels[0]
 
-        return Scene(listOf(Layer(out, 0.5f, depthTop = 0.15f, depthBottom = 0.7f), Layer(fg, 1f)), w, h, m)
+        // fundo vai para o lado oposto do objeto: dá a sensação de girar em volta dele
+        return Scene(listOf(Layer(filled, -0.6f, depthTop = -0.9f, depthBottom = -0.35f), Layer(fg, 0.7f)), w, h, m)
     }
 }
