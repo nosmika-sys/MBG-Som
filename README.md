@@ -24,11 +24,13 @@ O APK é sempre assinado com a mesma chave (`app/mbg.jks`), então cada versão 
 
 # MBG Wallpapers (pasta `wallpapers/`)
 
-Papel de parede animado (live wallpaper) com **efeito parallax** feito para o Galaxy S22 Ultra: as camadas se mexem em profundidades diferentes quando você inclina o celular (giroscópio).
+Galeria de wallpapers **4K** (fotos e artes reais, do wallhaven.cc, só conteúdo para todos os públicos) com **efeito parallax**: a imagem se mexe quando você inclina o celular (giroscópio). Feito para o Galaxy S22 Ultra.
 
 **Baixar:** https://github.com/nosmika-sys/MBG-Som/releases/latest/download/MBG-Wallpapers.apk
 
-- 6 temas desenhados por código na resolução da tela: Pôr do Sol, Espaço, Cidade Neon, Floresta, Aurora e AMOLED (preto puro).
-- Ajustes de intensidade e de velocidade de volta ao centro, com prévia ao vivo no app.
-- Economiza bateria: o sensor só liga com a tela inicial visível e só redesenha quando há movimento.
-- O app verifica sozinho se há versão nova e baixa/instala o APK pela tela "Atualização".
+- Filtros: Em alta, Mais curtidos, Recentes, Aleatório, busca por palavra (em inglês), categorias Geral/Anime/Pessoas.
+- "Somente 4K" mostra só imagens em pé com pelo menos 2160×3840.
+- A prévia abre a imagem em resolução original com o efeito funcionando antes de aplicar.
+- Opção de colocar a mesma imagem (parada) na tela de bloqueio.
+- Ajustes de intensidade e velocidade de volta ao centro.
+- O app verifica sozinho se há versão nova e baixa/instala o APK em "Ajustes".

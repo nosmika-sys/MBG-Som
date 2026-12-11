@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="bg">#FF0B0B10</color>
-    <string name="wall_description">Papéis de parede em camadas que se mexem quando você inclina o celular.</string>
+    <string name="wall_description">Wallpapers 4K que se mexem quando você inclina o celular.</string>
     <style name="Theme.MBGWall" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>

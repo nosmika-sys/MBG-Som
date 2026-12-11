@@ -3,9 +3,12 @@ package com.mbgsom.wallpapers
 import android.content.SharedPreferences
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
 import android.service.wallpaper.WallpaperService
 import android.view.Choreographer
 import android.view.SurfaceHolder
+import java.util.concurrent.Executors
 import kotlin.math.abs
 
 class ParallaxWallpaperService : WallpaperService() {
@@ -18,6 +21,10 @@ class ParallaxWallpaperService : WallpaperService() {
         private val prefs = Prefs.of(this@ParallaxWallpaperService)
         private val tilt = TiltSensor(this@ParallaxWallpaperService) { onTilt() }
         private val choreographer = Choreographer.getInstance()
+        private val loader = Executors.newSingleThreadExecutor()
+        private val main = Handler(Looper.getMainLooper())
+        private var loadToken = 0
+        private var destroyed = false
 
         private var scene: Scene? = null
         private var surfaceW = 0
@@ -41,6 +48,9 @@ class ParallaxWallpaperService : WallpaperService() {
         }
 
         override fun onDestroy() {
+            destroyed = true
+            loadToken++
+            loader.shutdown()
             prefs.unregisterOnSharedPreferenceChangeListener(this)
             tilt.stop()
             choreographer.removeFrameCallback(this)
@@ -89,26 +99,38 @@ class ParallaxWallpaperService : WallpaperService() {
 
         override fun onSharedPreferenceChanged(p: SharedPreferences?, key: String?) {
             when (key) {
-                Prefs.THEME, Prefs.INTENSITY -> { rebuild(); drawFrame() }
+                Prefs.PHOTO, Prefs.INTENSITY -> rebuild()
                 Prefs.RECENTER -> tilt.recenter = Prefs.recenter(prefs)
                 Prefs.SCROLL -> requestFrame()
             }
         }
 
+        /** Carrega a foto em segundo plano e troca quando estiver pronta. */
         private fun rebuild() {
-            if (surfaceW <= 0 || surfaceH <= 0) return
-            // Em resolução QHD+ desenha a 75% e amplia: economiza memória sem perder nitidez visível.
-            val k = if (surfaceW > 1200) 0.75f else 1f
-            val w = (surfaceW * k).toInt()
-            val h = (surfaceH * k).toInt()
-            val theme = Themes.byId(Prefs.theme(prefs))
-            val old = scene
-            scene = null
-            old?.recycle()
-            scene = try {
-                Themes.buildScene(theme, w, h, Prefs.intensity(prefs))
-            } catch (e: OutOfMemoryError) {
-                Themes.buildScene(theme, w / 2, h / 2, Prefs.intensity(prefs))
+            if (surfaceW <= 0 || surfaceH <= 0 || destroyed) return
+            val token = ++loadToken
+            val w = surfaceW
+            val h = surfaceH
+            val intensity = Prefs.intensity(prefs)
+            val file = Photos.currentFile(this@ParallaxWallpaperService)
+            loader.execute {
+                val s = try {
+                    Photos.loadScene(file, w, h, intensity)
+                } catch (e: OutOfMemoryError) {
+                    try { Photos.loadScene(file, w / 2, h / 2, intensity) } catch (e2: Throwable) { null }
+                } catch (e: Throwable) {
+                    null
+                }
+                main.post {
+                    if (token != loadToken || destroyed) {
+                        s?.recycle()
+                        return@post
+                    }
+                    val old = scene
+                    scene = s
+                    old?.recycle()
+                    drawFrame()
+                }
             }
         }
 
