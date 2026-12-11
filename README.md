@@ -19,3 +19,16 @@ A cada envio pro GitHub, o Actions compila e publica o APK em **Releases → lat
 `https://github.com/<seu-usuario>/<repo>/releases/latest/download/MBG-Som-LED.apk`
 
 O APK é sempre assinado com a mesma chave (`app/mbg.jks`), então cada versão nova instala por cima da anterior.
+
+---
+
+# MBG Wallpapers (pasta `wallpapers/`)
+
+Papel de parede animado (live wallpaper) com **efeito parallax** feito para o Galaxy S22 Ultra: as camadas se mexem em profundidades diferentes quando você inclina o celular (giroscópio).
+
+**Baixar:** https://github.com/nosmika-sys/MBG-Som/releases/latest/download/MBG-Wallpapers.apk
+
+- 6 temas desenhados por código na resolução da tela: Pôr do Sol, Espaço, Cidade Neon, Floresta, Aurora e AMOLED (preto puro).
+- Ajustes de intensidade e de velocidade de volta ao centro, com prévia ao vivo no app.
+- Economiza bateria: o sensor só liga com a tela inicial visível e só redesenha quando há movimento.
+- O app verifica sozinho se há versão nova e baixa/instala o APK pela tela "Atualização".
