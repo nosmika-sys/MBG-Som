@@ -5,16 +5,19 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import kotlin.math.abs
 import kotlin.math.exp
 
 /**
- * Lê o giroscópio e transforma em inclinação entre -1 e 1.
- * A inclinação volta sozinha ao centro, então funciona em qualquer posição
- * (deitado, em pé, na mão) sem precisar calibrar.
+ * Inclinação do celular entre -1 e 1, medida pelo sensor de GRAVIDADE (ângulo real do aparelho).
+ * Diferente de somar o giroscópio, não acumula erro: com o celular parado a imagem fica parada.
+ * A posição "neutra" acompanha devagar o jeito que você segura o celular.
  */
 class TiltSensor(context: Context, private val onChange: () -> Unit) : SensorEventListener {
     private val sm = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val gyro: Sensor? = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+    private val sensor: Sensor? =
+        sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    private val isGravity = sensor?.type == Sensor.TYPE_GRAVITY
 
     /** Inclinação atual, -1..1. */
     @Volatile var x = 0f
@@ -22,19 +25,23 @@ class TiltSensor(context: Context, private val onChange: () -> Unit) : SensorEve
     @Volatile var y = 0f
         private set
 
-    /** Velocidade com que volta ao centro (por segundo). */
-    var recenter = 0.8f
+    /** Velocidade com que a posição neutra acompanha o celular (maior = volta ao centro mais rápido). */
+    var recenter = 0.5f
 
+    private var gx = 0f
+    private var gy = 0f
+    private var bx = 0f
+    private var by = 0f
     private var lastTs = 0L
     private var running = false
 
-    val available: Boolean get() = gyro != null
+    val available: Boolean get() = sensor != null
 
     fun start() {
-        if (running || gyro == null) return
+        if (running || sensor == null) return
         running = true
         lastTs = 0L
-        sm.registerListener(this, gyro, SensorManager.SENSOR_DELAY_GAME)
+        sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
     }
 
     fun stop() {
@@ -44,24 +51,37 @@ class TiltSensor(context: Context, private val onChange: () -> Unit) : SensorEve
     }
 
     override fun onSensorChanged(e: SensorEvent) {
-        if (lastTs != 0L) {
+        val nx = e.values[0] / SensorManager.GRAVITY_EARTH
+        val ny = e.values[1] / SensorManager.GRAVITY_EARTH
+        if (lastTs == 0L) {
+            gx = nx; gy = ny; bx = nx; by = ny
+        } else {
             val dt = ((e.timestamp - lastTs) * 1e-9f).coerceIn(0f, 0.1f)
-            // values[1] = giro em torno do eixo Y (inclinar para os lados)
-            // values[0] = giro em torno do eixo X (inclinar para frente/trás)
-            x = (x + e.values[1] * dt / MAX_ANGLE).coerceIn(-1f, 1f)
-            y = (y + e.values[0] * dt / MAX_ANGLE).coerceIn(-1f, 1f)
-            val decay = exp(-dt * recenter)
-            x *= decay
-            y *= decay
+            // acelerômetro puro treme: suaviza; o de gravidade já vem limpo
+            val k = if (isGravity) 1f else 1f - exp(-dt * 12f)
+            gx += (nx - gx) * k
+            gy += (ny - gy) * k
+            // posição neutra segue devagar (alguns segundos)
+            val kb = 1f - exp(-dt * recenter * 0.35f)
+            bx += (gx - bx) * kb
+            by += (gy - by) * kb
         }
         lastTs = e.timestamp
+        var tx = ((gx - bx) / RANGE).coerceIn(-1f, 1f)
+        var ty = ((gy - by) / RANGE).coerceIn(-1f, 1f)
+        // zona morta minúscula para não tremer
+        if (abs(tx) < 0.015f) tx = 0f
+        if (abs(ty) < 0.015f) ty = 0f
+        // celular inclinado para a direita -> conteúdo vai para a esquerda, como olhar por uma janela
+        x = -tx
+        y = ty
         onChange()
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     companion object {
-        /** Ângulo (rad) que leva o efeito ao máximo: ~17°. */
-        private const val MAX_ANGLE = 0.3f
+        /** Variação da gravidade (fração de g) que leva o efeito ao máximo: ~17°. */
+        private const val RANGE = 0.3f
     }
 }

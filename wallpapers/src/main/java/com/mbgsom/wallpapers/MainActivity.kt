@@ -471,6 +471,7 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
     var fx by remember { mutableFloatStateOf(0f) }
     var fy by remember { mutableFloatStateOf(0f) }
     var demoStart by remember { mutableLongStateOf(0L) }
+    var showCut by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             withFrameNanos { }
@@ -519,7 +520,27 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
         val s = scene
         if (s != null) {
             Canvas(Modifier.fillMaxSize()) {
-                drawIntoCanvas { s.draw(it.nativeCanvas, fx, fy, size.width.toInt(), size.height.toInt()) }
+                drawIntoCanvas {
+                    val w = size.width.toInt()
+                    val h = size.height.toInt()
+                    if (showCut && s.layerCount > 1) {
+                        // fundo escurecido + objeto separado aceso
+                        s.draw(it.nativeCanvas, fx, fy, w, h, to = 1)
+                        it.nativeCanvas.drawColor(0xC8000000.toInt())
+                        s.draw(it.nativeCanvas, fx, fy, w, h, from = 1, clear = false)
+                    } else {
+                        s.draw(it.nativeCanvas, fx, fy, w, h)
+                    }
+                }
+            }
+            if (showCut) {
+                Text(
+                    if (s.layerCount > 1) "Objeto separado (aceso) · fundo escurecido"
+                    else "Nenhum objeto foi separado nesta imagem",
+                    color = Color.White, fontSize = 13.sp,
+                    modifier = Modifier.align(Alignment.Center)
+                        .background(Color(0x99000000), RoundedCornerShape(10.dp)).padding(8.dp),
+                )
             }
         }
 
@@ -533,6 +554,11 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 8.dp)
                 .background(Color(0x88000000), RoundedCornerShape(20.dp)),
         ) { Text("▶ Demonstrar", color = Color.White) }
+        TextButton(
+            onClick = { showCut = !showCut },
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 80.dp, end = 8.dp)
+                .background(if (showCut) Accent else Color(0x88000000), RoundedCornerShape(20.dp)),
+        ) { Text(if (showCut) "Ver imagem" else "Ver recorte", color = Color.White) }
 
         Column(
             Modifier
