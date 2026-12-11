@@ -67,45 +67,65 @@ object Depth {
         val small = Bitmap.createScaledBitmap(raw, WORK_W, h, true)
         if (small != raw) raw.recycle()
 
-        ensureModel(ctx.applicationContext, onStatus)
-        var result: com.google.mlkit.vision.segmentation.subject.SubjectSegmentationResult? = null
-        for (attempt in 0 until 6) {
-            try {
-                result = segmenter.process(InputImage.fromBitmap(small, 0)).await()
-                break
-            } catch (e: Exception) {
-                lastError = e.message ?: e.javaClass.simpleName
-                onStatus("Preparando o recorte… (tentativa ${attempt + 2})")
-                delay(3000)
-            }
-        }
-        val mask = result?.foregroundConfidenceMask
-        if (mask == null) {
-            if (lastError == null) lastError = "o Google não devolveu o recorte"
-            small.recycle()
-            return@withContext false
-        }
-
         val w = small.width
         val hh = small.height
+        var conf: FloatArray? = null
+
+        // 1) U²-Net embutido no app (não depende do Google Play)
+        if (Saliency.available(ctx)) {
+            try {
+                onStatus("Encontrando o objeto principal…")
+                val sal = Saliency.run(ctx.applicationContext, small)
+                val sp = IntArray(sal.size) { i -> ((sal[i] * 255f).toInt().coerceIn(0, 255) shl 24) or 0xFFFFFF }
+                val sb = Bitmap.createBitmap(sp, Saliency.SIZE, Saliency.SIZE, Bitmap.Config.ARGB_8888)
+                val up = Bitmap.createScaledBitmap(sb, w, hh, true)
+                val upx = IntArray(w * hh)
+                up.getPixels(upx, 0, w, 0, 0, w, hh)
+                if (up !== sb) up.recycle()
+                sb.recycle()
+                conf = FloatArray(w * hh) { i -> ((upx[i] ushr 24) and 0xFF) / 255f }
+            } catch (e: Throwable) {
+                lastError = "U²-Net: ${e.message ?: e.javaClass.simpleName}"
+            }
+        } else {
+            lastError = "modelo U²-Net não veio no app"
+        }
+
+        // 2) reserva: recorte do Google (ML Kit)
+        if (conf == null) {
+            ensureModel(ctx.applicationContext, onStatus)
+            for (attempt in 0 until 3) {
+                try {
+                    val r = segmenter.process(InputImage.fromBitmap(small, 0)).await()
+                    val fb = r.foregroundConfidenceMask
+                    if (fb != null) {
+                        fb.rewind()
+                        conf = FloatArray(w * hh) { if (fb.hasRemaining()) fb.get() else 0f }
+                    }
+                    break
+                } catch (e: Exception) {
+                    lastError = (lastError?.let { "$it; " } ?: "") + "Google: ${e.message ?: e.javaClass.simpleName}"
+                    delay(2500)
+                }
+            }
+        }
+        small.recycle()
+        val c0 = conf ?: return@withContext false
+
         val px = IntArray(w * hh)
-        mask.rewind()
         var covered = 0
         for (i in 0 until w * hh) {
-            if (!mask.hasRemaining()) break
-            val c = mask.get()
-            // deixa a borda mais firme, mas ainda suave
-            val t = ((c - 0.35f) / 0.3f).coerceIn(0f, 1f)
+            // borda firme, mas ainda suave
+            val t = ((c0[i] - 0.35f) / 0.3f).coerceIn(0f, 1f)
             val a = (t * t * (3f - 2f * t) * 255f).toInt()
             if (a > 128) covered++
             px[i] = (a shl 24) or 0xFFFFFF
         }
-        small.recycle()
 
         val ratio = covered.toFloat() / (w * hh)
         // objeto muito pequeno ou ocupando quase tudo: não vale separar
-        if (ratio < 0.02f || ratio > 0.85f) {
-            lastError = if (ratio < 0.02f) "nenhum objeto em destaque na foto" else "o objeto ocupa a foto inteira"
+        if (ratio < 0.01f || ratio > 0.9f) {
+            lastError = if (ratio < 0.01f) "nenhum objeto em destaque na foto" else "o objeto ocupa a foto inteira"
             out.delete()
             return@withContext false
         }

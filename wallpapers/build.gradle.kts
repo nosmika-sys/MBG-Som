@@ -16,6 +16,12 @@ android {
         targetSdk = 34
         versionCode = runNumber
         versionName = "1.0.$runNumber"
+        // só celulares 64 bits (S22 Ultra): deixa o APK menor
+        ndk { abiFilters += "arm64-v8a" }
+    }
+
+    androidResources {
+        noCompress += "onnx"
     }
 
     // Mesma chave do app de LED: cada APK novo instala por cima do anterior.
@@ -64,4 +70,5 @@ dependencies {
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
     implementation("com.google.android.gms:play-services-base:18.5.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
 }

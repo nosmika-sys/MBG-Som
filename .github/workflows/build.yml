@@ -60,6 +60,14 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Baixar modelo de recorte U2-Net (wallpapers)
+        run: |
+          mkdir -p wallpapers/src/main/assets
+          curl -L --fail --retry 3 -o wallpapers/src/main/assets/u2netp.onnx \
+            https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx
+          ls -l wallpapers/src/main/assets/u2netp.onnx
+          test $(stat -c %s wallpapers/src/main/assets/u2netp.onnx) -gt 1000000
+
       - name: Compilar app
         run: gradle :app:assembleRelease :wallpapers:assembleRelease --no-daemon --stacktrace
 
