@@ -112,6 +112,8 @@ object Depth {
         small.recycle()
         val c0 = conf ?: return@withContext false
 
+        keepMainObject(c0, w, hh)
+
         val px = IntArray(w * hh)
         var covered = 0
         for (i in 0 until w * hh) {
@@ -135,5 +137,53 @@ object Depth {
         tmp.outputStream().use { mb.compress(Bitmap.CompressFormat.PNG, 100, it) }
         mb.recycle()
         tmp.renameTo(out)
+    }
+
+    /**
+     * Fica só com o elemento principal: separa as manchas do recorte, dá nota para cada uma
+     * (tamanho x proximidade do centro) e apaga as manchas pequenas ou afastadas.
+     */
+    private fun keepMainObject(c: FloatArray, w: Int, h: Int) {
+        val n = w * h
+        val label = IntArray(n)
+        val queue = IntArray(n)
+        val areas = ArrayList<Int>()
+        val scores = ArrayList<Double>()
+        var next = 0
+        for (start in 0 until n) {
+            if (label[start] != 0 || c[start] < 0.5f) continue
+            next++
+            var qh = 0
+            var qt = 0
+            queue[qt++] = start
+            label[start] = next
+            var area = 0
+            var sx = 0.0
+            var sy = 0.0
+            while (qh < qt) {
+                val p = queue[qh++]
+                area++
+                val px = p % w
+                val py = p / w
+                sx += px; sy += py
+                if (px > 0) { val q = p - 1; if (label[q] == 0 && c[q] >= 0.5f) { label[q] = next; queue[qt++] = q } }
+                if (px < w - 1) { val q = p + 1; if (label[q] == 0 && c[q] >= 0.5f) { label[q] = next; queue[qt++] = q } }
+                if (py > 0) { val q = p - w; if (label[q] == 0 && c[q] >= 0.5f) { label[q] = next; queue[qt++] = q } }
+                if (py < h - 1) { val q = p + w; if (label[q] == 0 && c[q] >= 0.5f) { label[q] = next; queue[qt++] = q } }
+            }
+            val cx = sx / area / w - 0.5
+            val cy = sy / area / h - 0.5
+            val center = kotlin.math.exp(-(cx * cx + cy * cy) / (2 * 0.3 * 0.3))
+            areas += area
+            scores += area * (0.35 + 0.65 * center)
+        }
+        if (next <= 1) return
+        val best = scores.maxOrNull() ?: return
+        val keep = BooleanArray(next + 1)
+        for (i in 0 until next) keep[i + 1] = scores[i] >= best * 0.35
+        for (i in 0 until n) {
+            val l = label[i]
+            if (l != 0 && !keep[l]) c[i] = 0f
+        }
     }
 }

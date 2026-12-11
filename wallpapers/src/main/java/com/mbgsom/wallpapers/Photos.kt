@@ -97,7 +97,7 @@ object Photos {
         if (mask == null) return Scene(listOf(Layer(out, 1f, depthTop = -0.5f, depthBottom = 1f)), w, h, m)
 
         // máscara recortada igual à foto
-        val mc = Bitmap.createBitmap(fw, fh, Bitmap.Config.ALPHA_8)
+        val mc = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
         Canvas(mc).drawBitmap(mask, rectFor(mask.width, mask.height), Rect(0, 0, fw, fh), filter)
         mask.recycle()
 
@@ -106,9 +106,14 @@ object Photos {
         val fgc = Canvas(fg)
         fgc.drawBitmap(out, 0f, 0f, null)
         fgc.drawBitmap(mc, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+        // segurança: se a camada da frente ficou vazia, não separa (evita fundo sem objeto)
+        if (!hasVisible(fg)) {
+            fg.recycle(); mc.recycle()
+            return Scene(listOf(Layer(out, 1f, depthTop = -0.5f, depthBottom = 1f)), w, h, m)
+        }
 
         // máscara um pouco maior, para cobrir a borda do objeto no fundo
-        val dil = Bitmap.createBitmap(fw, fh, Bitmap.Config.ALPHA_8)
+        val dil = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
         val dc = Canvas(dil)
         val d = 0.02f * w
         for (dx in -1..1) for (dy in -1..1) dc.drawBitmap(mc, dx * d, dy * d, null)
@@ -150,5 +155,21 @@ object Photos {
 
         // fundo vai para o lado oposto do objeto: dá a sensação de girar em volta dele
         return Scene(listOf(Layer(filled, -0.6f, depthTop = -0.9f, depthBottom = -0.35f), Layer(fg, 0.7f)), w, h, m)
+    }
+
+    /** Confere (por amostragem) se a camada tem algum pixel visível. */
+    private fun hasVisible(b: Bitmap): Boolean {
+        val stepX = maxOf(1, b.width / 64)
+        val stepY = maxOf(1, b.height / 128)
+        var y = 0
+        while (y < b.height) {
+            var x = 0
+            while (x < b.width) {
+                if ((b.getPixel(x, y) ushr 24) > 100) return true
+                x += stepX
+            }
+            y += stepY
+        }
+        return false
     }
 }
