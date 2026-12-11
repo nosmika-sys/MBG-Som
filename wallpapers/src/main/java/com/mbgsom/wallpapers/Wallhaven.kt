@@ -64,6 +64,9 @@ object Wallhaven {
         only4k: Boolean,
         page: Int,
         seed: String?,
+        color: String? = null,
+        topRange: String = "1y",
+        portraitOnly: Boolean = true,
     ): WallPage = withContext(Dispatchers.IO) {
         val atleast = if (only4k) "2160x3840" else "1440x3088"
         val sb = StringBuilder("https://wallhaven.cc/api/v1/search?purity=100")
@@ -71,7 +74,8 @@ object Wallhaven {
         sb.append("&sorting=").append(sorting)
         sb.append("&atleast=").append(atleast)
         sb.append("&page=").append(page)
-        if (sorting == "toplist") sb.append("&topRange=1y")
+        if (sorting == "toplist") sb.append("&topRange=").append(topRange)
+        if (!color.isNullOrBlank()) sb.append("&colors=").append(color)
         if (query.isNotBlank()) sb.append("&q=").append(URLEncoder.encode(query.trim(), "UTF-8"))
         if (sorting == "random" && seed != null) sb.append("&seed=").append(seed)
 
@@ -86,7 +90,8 @@ object Wallhaven {
             val w = arr.getJSONObject(i)
             val dx = w.optInt("dimension_x")
             val dy = w.optInt("dimension_y")
-            if (dy <= dx) continue // só imagens em pé (para celular)
+            if (portraitOnly && dy <= dx) continue // só imagens em pé
+            if (dy < (if (only4k) 3840 else 3088)) continue // altura suficiente para a tela do celular
             val thumbs = w.getJSONObject("thumbs")
             items += Wall(
                 id = w.getString("id"),

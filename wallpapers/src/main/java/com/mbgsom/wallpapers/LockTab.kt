@@ -101,7 +101,7 @@ fun LockTab(tilt: TiltSensor) {
     var unlockMode by remember { mutableIntStateOf(Prefs.unlock(prefs)) }
     var reload by remember { mutableIntStateOf(0) }
     var matchStatus by remember { mutableStateOf<String?>(null) }
-    val homeId = remember(tick, reload) { Prefs.homeId(prefs) }
+    val homeId = remember(ResumeTick.tick.intValue, reload) { Prefs.homeId(prefs) }
     val matches = remember { mutableStateListOf<Wall>() }
     LaunchedEffect(homeId, mode) {
         matches.clear()

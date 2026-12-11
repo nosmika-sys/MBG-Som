@@ -25,6 +25,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -139,6 +143,21 @@ private fun mb(bytes: Long) = String.format("%.1f MB", bytes / 1048576f)
 
 private class Sort(val key: String, val label: String)
 
+private val TOPICS = listOf(
+    "Tudo" to "", "Natureza" to "nature", "Paisagens" to "landscape", "Montanhas" to "mountains",
+    "Mar e praia" to "ocean", "Espaço" to "space", "Carros" to "cars", "Motos" to "motorcycle",
+    "Cidades" to "city", "Neon" to "neon", "Escuro / AMOLED" to "dark", "Minimalista" to "minimalism",
+    "Abstrato" to "abstract", "Animais" to "animals", "Flores" to "flowers", "Arquitetura" to "architecture",
+    "Games" to "video games", "Fantasia" to "fantasy art", "Chuva" to "rain", "Pôr do sol" to "sunset",
+)
+
+private val COLORS = listOf(
+    "000000", "ffffff", "999999", "cc0000", "ea4c88", "993399", "333399",
+    "0099cc", "66cccc", "77cc33", "336600", "ffcc33", "ff6600", "663300",
+)
+
+private val RANGES = listOf("1d" to "Hoje", "1w" to "Semana", "1M" to "Mês", "1y" to "Ano")
+
 private val SORTS = listOf(
     Sort("toplist", "Em alta"),
     Sort("favorites", "Mais curtidos"),
@@ -194,6 +213,10 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
     var anime by remember { mutableStateOf(true) }
     var people by remember { mutableStateOf(false) }
     var only4k by remember { mutableStateOf(true) }
+    var topic by remember { mutableStateOf("") }
+    var color by remember { mutableStateOf<String?>(null) }
+    var range by remember { mutableStateOf("1y") }
+    var portraitOnly by remember { mutableStateOf(false) }
 
     val walls = remember { mutableStateListOf<Wall>() }
     var page by remember { mutableIntStateOf(0) }
@@ -219,7 +242,8 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
             var added = 0
             var tries = 0
             while (added < 12 && tries < 4 && page < lastPage) {
-                val r = Wallhaven.search(query, sorting, categories(), only4k, page + 1, seed)
+                val q = query.ifBlank { topic }
+                val r = Wallhaven.search(q, sorting, categories(), only4k, page + 1, seed, color, range, portraitOnly)
                 if (myId != searchId) return
                 page = r.page
                 lastPage = r.lastPage
@@ -298,7 +322,47 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
                         FilterChip(selected = sorting == "relevance", onClick = { sorting = "relevance"; newSearch() }, label = { Text("Relevância") })
                     }
                 }
+                if (sorting == "toplist") {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RANGES.forEach { (k, l) ->
+                            FilterChip(selected = range == k, onClick = { range = k; newSearch() }, label = { Text("Top $l") })
+                        }
+                    }
+                }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TOPICS.forEach { (l, q) ->
+                        FilterChip(selected = query.isBlank() && topic == q, onClick = {
+                            query = ""
+                            topic = q
+                            newSearch()
+                        }, label = { Text(l) })
+                    }
+                }
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Cor:", color = Muted, fontSize = 13.sp)
+                    FilterChip(selected = color == null, onClick = { color = null; newSearch() }, label = { Text("Todas") })
+                    COLORS.forEach { c ->
+                        val col = Color(android.graphics.Color.parseColor("#$c"))
+                        Box(
+                            Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(col)
+                                .border(
+                                    BorderStroke(if (color == c) 3.dp else 1.dp, if (color == c) Accent else Color(0x55FFFFFF)),
+                                    CircleShape,
+                                )
+                                .clickable { color = if (color == c) null else c; newSearch() },
+                        )
+                    }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !portraitOnly, onClick = { portraitOnly = !portraitOnly; newSearch() },
+                        label = { Text(if (portraitOnly) "Só em pé" else "Em pé + deitadas (cortadas)") })
                     FilterChip(selected = only4k, onClick = { only4k = !only4k; newSearch() },
                         label = { Text(if (only4k) "Somente 4K" else "QHD+ ou maior") })
                     FilterChip(selected = general, onClick = { if (anime || people) { general = !general; newSearch() } }, label = { Text("Geral") })
