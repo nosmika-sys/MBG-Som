@@ -5,74 +5,93 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
+import java.io.File
 import java.nio.FloatBuffer
 
 /**
- * Encontra o elemento principal da imagem com o modelo U²-Net (u2netp, licença Apache-2.0),
- * que vem dentro do app e roda no próprio celular, sem internet.
- * Devolve um mapa 320x320 com valores 0..1 (1 = objeto principal).
+ * Modelos de recorte que vêm dentro do app e rodam no celular, sem internet:
+ * - ISNet (isnet-general-use, 1024x1024): preciso, borda limpa;
+ * - U²-Net lite (u2netp, 320x320): rápido, usado para conferir o ISNet.
+ * Cada um devolve um mapa size x size com valores 0..1 (1 = objeto principal).
  */
 object Saliency {
-    const val SIZE = 320
-    private const val MODEL = "u2netp.onnx"
+    class Model(
+        val asset: String,
+        val size: Int,
+        val mean: FloatArray,
+        val std: FloatArray,
+    )
 
-    private var env: OrtEnvironment? = null
-    private var session: OrtSession? = null
+    val ISNET = Model("isnet.onnx", 1024, floatArrayOf(0.5f, 0.5f, 0.5f), floatArrayOf(1f, 1f, 1f))
+    val U2NETP = Model("u2netp.onnx", 320, floatArrayOf(0.485f, 0.456f, 0.406f), floatArrayOf(0.229f, 0.224f, 0.225f))
+
+    private val sessions = HashMap<String, OrtSession>()
+
+    fun available(ctx: Context, m: Model): Boolean =
+        runCatching { ctx.assets.open(m.asset).close(); true }.getOrDefault(false)
+
+    /** O modelo grande é copiado uma vez para o armazenamento do app (não cabe bem na memória do Java). */
+    private fun modelFile(ctx: Context, m: Model): File {
+        val f = File(ctx.filesDir, "models/${m.asset}")
+        val expected = runCatching { ctx.assets.openFd(m.asset).use { it.length } }.getOrDefault(-1L)
+        if (f.exists() && (expected <= 0 || f.length() == expected)) return f
+        f.parentFile?.mkdirs()
+        val tmp = File(f.path + ".tmp")
+        ctx.assets.open(m.asset).use { inp -> tmp.outputStream().use { inp.copyTo(it, 1 shl 20) } }
+        tmp.renameTo(f)
+        return f
+    }
 
     @Synchronized
-    private fun session(ctx: Context): OrtSession {
-        session?.let { return it }
-        val e = OrtEnvironment.getEnvironment()
-        val bytes = ctx.assets.open(MODEL).use { it.readBytes() }
+    private fun session(ctx: Context, m: Model): OrtSession {
+        sessions[m.asset]?.let { return it }
+        val env = OrtEnvironment.getEnvironment()
         val opts = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(4)
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         }
-        val s = e.createSession(bytes, opts)
-        env = e
-        session = s
+        val s = env.createSession(modelFile(ctx, m).path, opts)
+        sessions[m.asset] = s
         return s
     }
 
-    fun available(ctx: Context): Boolean = runCatching { ctx.assets.open(MODEL).close(); true }.getOrDefault(false)
-
     @Synchronized
-    fun run(ctx: Context, src: Bitmap): FloatArray {
-        val s = session(ctx)
-        val e = env!!
-        val img = Bitmap.createScaledBitmap(src, SIZE, SIZE, true)
-        val px = IntArray(SIZE * SIZE)
-        img.getPixels(px, 0, SIZE, 0, 0, SIZE, SIZE)
+    fun run(ctx: Context, src: Bitmap, m: Model): FloatArray {
+        val s = session(ctx, m)
+        val env = OrtEnvironment.getEnvironment()
+        val size = m.size
+        val img = Bitmap.createScaledBitmap(src, size, size, true)
+        val n = size * size
+        val px = IntArray(n)
+        img.getPixels(px, 0, size, 0, 0, size, size)
         if (img !== src) img.recycle()
 
         var maxV = 1
-        for (c in px) {
-            maxV = maxOf(maxV, (c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
-        }
-        val mean = floatArrayOf(0.485f, 0.456f, 0.406f)
-        val std = floatArrayOf(0.229f, 0.224f, 0.225f)
-        val n = SIZE * SIZE
+        for (c in px) maxV = maxOf(maxV, (c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
         val fb = FloatBuffer.allocate(3 * n)
         val arr = fb.array()
         for (i in 0 until n) {
             val c = px[i]
-            arr[i] = (((c shr 16) and 0xFF).toFloat() / maxV - mean[0]) / std[0]
-            arr[n + i] = (((c shr 8) and 0xFF).toFloat() / maxV - mean[1]) / std[1]
-            arr[2 * n + i] = ((c and 0xFF).toFloat() / maxV - mean[2]) / std[2]
+            arr[i] = (((c shr 16) and 0xFF).toFloat() / maxV - m.mean[0]) / m.std[0]
+            arr[n + i] = (((c shr 8) and 0xFF).toFloat() / maxV - m.mean[1]) / m.std[1]
+            arr[2 * n + i] = ((c and 0xFF).toFloat() / maxV - m.mean[2]) / m.std[2]
         }
-        val input = OnnxTensor.createTensor(e, fb, longArrayOf(1, 3, SIZE.toLong(), SIZE.toLong()))
+        val input = OnnxTensor.createTensor(env, fb, longArrayOf(1, 3, size.toLong(), size.toLong()))
         val out = FloatArray(n)
         input.use {
             s.run(mapOf(s.inputNames.first() to input)).use { res ->
                 @Suppress("UNCHECKED_CAST")
-                val v = res.get(0).value as Array<Array<Array<FloatArray>>>
-                val plane = v[0][0]
+                val plane = (res.get(0).value as Array<Array<Array<FloatArray>>>)[0][0]
                 var mn = Float.MAX_VALUE
                 var mx = -Float.MAX_VALUE
-                for (y in 0 until SIZE) for (x in 0 until SIZE) {
-                    val f = plane[y][x]
-                    out[y * SIZE + x] = f
-                    if (f < mn) mn = f
-                    if (f > mx) mx = f
+                for (y in 0 until size) {
+                    val row = plane[y]
+                    for (x in 0 until size) {
+                        val f = row[x]
+                        out[y * size + x] = f
+                        if (f < mn) mn = f
+                        if (f > mx) mx = f
+                    }
                 }
                 val range = (mx - mn).takeIf { it > 1e-6f } ?: 1f
                 for (i in 0 until n) out[i] = (out[i] - mn) / range

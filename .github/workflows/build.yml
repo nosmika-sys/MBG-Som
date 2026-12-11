@@ -60,12 +60,15 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Baixar modelo de recorte U2-Net (wallpapers)
+      - name: Baixar modelos de recorte U2-Net e ISNet (wallpapers)
         run: |
           mkdir -p wallpapers/src/main/assets
           curl -L --fail --retry 3 -o wallpapers/src/main/assets/u2netp.onnx \
             https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx
-          ls -l wallpapers/src/main/assets/u2netp.onnx
+          curl -L --fail --retry 3 -o wallpapers/src/main/assets/isnet.onnx \
+            https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx
+          ls -l wallpapers/src/main/assets/
+          test $(stat -c %s wallpapers/src/main/assets/isnet.onnx) -gt 100000000
           test $(stat -c %s wallpapers/src/main/assets/u2netp.onnx) -gt 1000000
 
       - name: Compilar app

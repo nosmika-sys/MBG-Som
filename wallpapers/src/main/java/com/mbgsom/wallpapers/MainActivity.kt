@@ -472,6 +472,9 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
     var fy by remember { mutableFloatStateOf(0f) }
     var demoStart by remember { mutableLongStateOf(0L) }
     var showCut by remember { mutableStateOf(false) }
+    var useLayers by remember(wall.id) { mutableStateOf(true) }
+    var hasMask by remember(wall.id) { mutableStateOf(false) }
+    var dims by remember { mutableStateOf(0 to 0) }
     LaunchedEffect(Unit) {
         while (true) {
             withFrameNanos { }
@@ -500,10 +503,12 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
                 } else {
                     stage = "Separando camadas de profundidade…"
                     val ok = Depth.makeMask(ctx, f) { stage = it }
-                    stage = if (ok) "Objeto separado: fundo, relógio e objeto em camadas"
-                    else "Profundidade pelo cenário (${Depth.lastError ?: "sem objeto"})"
+                    hasMask = ok
+                    stage = if (ok) "Objeto principal separado em camadas"
+                    else "Sem recorte: ${Depth.lastError ?: "sem objeto"} — usando profundidade pelo cenário"
                 }
                 file = f
+                dims = wPx to hPx
                 scene = withContext(Dispatchers.Default) {
                     Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), Prefs.layers(prefs))
                 }
@@ -589,6 +594,21 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(8.dp))
+            if (hasMask) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable {
+                    useLayers = !useLayers
+                    val f = file
+                    if (f != null) scope.launch {
+                        val (pw, ph) = dims
+                        scene = withContext(Dispatchers.Default) {
+                            Photos.loadScene(f, pw, ph, Prefs.intensity(prefs), useLayers)
+                        }
+                    }
+                }) {
+                    Checkbox(checked = useLayers, onCheckedChange = null)
+                    Text("Usar camadas (objeto separado do fundo) nesta imagem", color = Color.White, fontSize = 13.sp)
+                }
+            }
             Text("Aplicar em:", color = Color.White, fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Tela inicial", "Bloqueio", "As duas").forEachIndexed { i, label ->
@@ -608,8 +628,8 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
                     scope.launch {
                         try {
                             withContext(Dispatchers.IO) {
-                                if (target != 1) Photos.setCurrent(ctx, f)
-                                if (target == 1) Photos.setLock(ctx, f)
+                                if (target != 1) Photos.setCurrent(ctx, f, useLayers)
+                                if (target == 1) Photos.setLock(ctx, f, useLayers)
                                 if (lockToo) {
                                     FileInputStream(f).use {
                                         WallpaperManager.getInstance(ctx).setStream(it, null, true, WallpaperManager.FLAG_LOCK)

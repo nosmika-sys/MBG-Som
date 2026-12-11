@@ -24,19 +24,19 @@ object Photos {
         return if (Prefs.link(Prefs.of(ctx)) || !lf.exists()) currentFile(ctx) else lf
     }
 
-    fun setLock(ctx: Context, src: File) = copyWithMask(src, lockFile(ctx))
+    fun setLock(ctx: Context, src: File, withMask: Boolean = true) = copyWithMask(src, lockFile(ctx), withMask)
 
     /** Pasta das imagens baixadas para pré-visualizar. */
     fun previewDir(ctx: Context) = File(ctx.cacheDir, "preview")
 
     /** Copia a imagem escolhida para ser o papel de parede (troca de uma vez, sem arquivo pela metade). */
-    fun setCurrent(ctx: Context, src: File) = copyWithMask(src, currentFile(ctx))
+    fun setCurrent(ctx: Context, src: File, withMask: Boolean = true) = copyWithMask(src, currentFile(ctx), withMask)
 
     /** Copia a imagem e a máscara de camadas (se houver). A máscara vai primeiro para a imagem nova já achar ela. */
-    fun copyWithMask(src: File, dest: File) {
+    fun copyWithMask(src: File, dest: File, withMask: Boolean = true) {
         val sm = Depth.maskFile(src)
         val dm = Depth.maskFile(dest)
-        if (sm.exists()) copyAtomic(sm, dm) else dm.delete()
+        if (withMask && sm.exists()) copyAtomic(sm, dm) else dm.delete()
         copyAtomic(src, dest)
     }
 
@@ -154,7 +154,7 @@ object Photos {
         val filled = levels[0]
 
         // fundo vai para o lado oposto do objeto: dá a sensação de girar em volta dele
-        return Scene(listOf(Layer(filled, -0.6f, depthTop = -0.9f, depthBottom = -0.35f), Layer(fg, 0.7f)), w, h, m)
+        return Scene(listOf(Layer(filled, -0.35f, depthTop = -0.5f, depthBottom = -0.2f), Layer(fg, 0.55f)), w, h, m)
     }
 
     /** Confere (por amostragem) se a camada tem algum pixel visível. */

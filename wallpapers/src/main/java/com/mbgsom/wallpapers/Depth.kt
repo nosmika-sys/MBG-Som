@@ -2,152 +2,144 @@ package com.mbgsom.wallpapers
 
 import android.content.Context
 import android.graphics.Bitmap
-import com.google.android.gms.common.api.OptionalModuleApi
-import com.google.android.gms.common.moduleinstall.ModuleInstall
-import com.google.android.gms.common.moduleinstall.ModuleInstallRequest
 import android.graphics.BitmapFactory
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
-import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Separa o objeto principal da imagem (pessoa, carro, animal, prédio…) do fundo,
- * no próprio celular, com o ML Kit. O resultado é uma máscara salva ao lado da imagem.
+ * Separa o elemento principal da imagem do fundo, no próprio celular.
+ * Só separa quando tem certeza: dois modelos precisam concordar sobre o objeto,
+ * e o recorte precisa ser limpo. Se não, deixa a imagem inteira (sem estragar).
  */
 object Depth {
-    private const val WORK_W = 768
+    private const val WORK_W = 1080
+    private const val GRID = 256
 
-    fun maskFile(img: File) = File(img.path + ".mask.png")
+    fun maskFile(img: File) = File(img.path + ".mask2.png") // .mask2: recortes antigos (modelo fraco) são ignorados
 
-    private val segmenter by lazy {
-        SubjectSegmentation.getClient(
-            SubjectSegmenterOptions.Builder().enableForegroundConfidenceMask().build()
-        )
-    }
-
-    /**
-     * Cria a máscara. Devolve true se achou um objeto que vale separar.
-     * onStatus recebe mensagens para mostrar na tela (ex.: baixando o modelo na 1ª vez).
-     */
-    /** Último motivo de falha (para mostrar na tela). */
+    /** Motivo de não ter separado (para mostrar na tela). */
     @Volatile var lastError: String? = null
-
-    /** Garante que o modelo do Google está baixado (no app fora da Play Store ele não baixa sozinho). */
-    private suspend fun ensureModel(ctx: Context, onStatus: (String) -> Unit) {
-        val api = (segmenter as Any) as? OptionalModuleApi ?: return
-        val client = ModuleInstall.getClient(ctx)
-        val ok = runCatching { client.areModulesAvailable(api).await().areModulesAvailable() }.getOrDefault(false)
-        if (ok) return
-        onStatus("Baixando o modelo de camadas do Google (só na 1ª vez)…")
-        runCatching { client.installModules(ModuleInstallRequest.newBuilder().addApi(api).build()).await() }
-        repeat(45) {
-            if (runCatching { client.areModulesAvailable(api).await().areModulesAvailable() }.getOrDefault(false)) return
-            delay(2000)
-        }
-    }
 
     suspend fun makeMask(ctx: Context, img: File, onStatus: (String) -> Unit = {}): Boolean = withContext(Dispatchers.Default) {
         lastError = null
         val out = maskFile(img)
         if (out.exists() && out.length() > 0) return@withContext true
+        val app = ctx.applicationContext
 
         val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(img.path, b)
-        if (b.outWidth <= 0) return@withContext false
+        if (b.outWidth <= 0) { lastError = "imagem inválida"; return@withContext false }
         var s = 1
         while (b.outWidth / (s * 2) >= WORK_W) s *= 2
         val raw = BitmapFactory.decodeFile(img.path, BitmapFactory.Options().apply { inSampleSize = s })
-            ?: return@withContext false
-        val h = (raw.height * WORK_W.toFloat() / raw.width).toInt().coerceAtLeast(1)
-        val small = Bitmap.createScaledBitmap(raw, WORK_W, h, true)
-        if (small != raw) raw.recycle()
+        if (raw == null) { lastError = "imagem inválida"; return@withContext false }
+        val w = minOf(WORK_W, raw.width)
+        val h = (raw.height * w.toFloat() / raw.width).toInt().coerceAtLeast(1)
+        val small = if (raw.width == w) raw else Bitmap.createScaledBitmap(raw, w, h, true).also { raw.recycle() }
 
-        val w = small.width
-        val hh = small.height
-        var conf: FloatArray? = null
-
-        // 1) U²-Net embutido no app (não depende do Google Play)
-        if (Saliency.available(ctx)) {
-            try {
-                onStatus("Encontrando o objeto principal…")
-                val sal = Saliency.run(ctx.applicationContext, small)
-                val sp = IntArray(sal.size) { i -> ((sal[i] * 255f).toInt().coerceIn(0, 255) shl 24) or 0xFFFFFF }
-                val sb = Bitmap.createBitmap(sp, Saliency.SIZE, Saliency.SIZE, Bitmap.Config.ARGB_8888)
-                val up = Bitmap.createScaledBitmap(sb, w, hh, true)
-                val upx = IntArray(w * hh)
-                up.getPixels(upx, 0, w, 0, 0, w, hh)
-                if (up !== sb) up.recycle()
-                sb.recycle()
-                conf = FloatArray(w * hh) { i -> ((upx[i] ushr 24) and 0xFF) / 255f }
-            } catch (e: Throwable) {
-                lastError = "U²-Net: ${e.message ?: e.javaClass.simpleName}"
-            }
-        } else {
-            lastError = "modelo U²-Net não veio no app"
+        val hasIs = Saliency.available(app, Saliency.ISNET)
+        val hasU2 = Saliency.available(app, Saliency.U2NETP)
+        if (!hasIs && !hasU2) {
+            small.recycle()
+            lastError = "modelos de recorte não vieram no app"
+            return@withContext false
         }
 
-        // 2) reserva: recorte do Google (ML Kit)
-        if (conf == null) {
-            ensureModel(ctx.applicationContext, onStatus)
-            for (attempt in 0 until 3) {
-                try {
-                    val r = segmenter.process(InputImage.fromBitmap(small, 0)).await()
-                    val fb = r.foregroundConfidenceMask
-                    if (fb != null) {
-                        fb.rewind()
-                        conf = FloatArray(w * hh) { if (fb.hasRemaining()) fb.get() else 0f }
-                    }
-                    break
-                } catch (e: Exception) {
-                    lastError = (lastError?.let { "$it; " } ?: "") + "Google: ${e.message ?: e.javaClass.simpleName}"
-                    delay(2500)
+        var main: FloatArray? = null
+        var mainSize = 0
+        var check: FloatArray? = null
+        try {
+            onStatus("Analisando a imagem…")
+            if (hasIs) {
+                main = Saliency.run(app, small, Saliency.ISNET)
+                mainSize = Saliency.ISNET.size
+                if (hasU2) {
+                    onStatus("Conferindo o recorte…")
+                    check = Saliency.run(app, small, Saliency.U2NETP)
                 }
+            } else {
+                main = Saliency.run(app, small, Saliency.U2NETP)
+                mainSize = Saliency.U2NETP.size
+            }
+        } catch (e: Throwable) {
+            lastError = "erro no recorte: ${e.message ?: e.javaClass.simpleName}"
+        }
+        val mainMap = main
+        if (mainMap == null) {
+            small.recycle()
+            return@withContext false
+        }
+
+        // ---- verificação de qualidade (numa grade 256x256) ----
+        fun sample(map: FloatArray, size: Int, gx: Int, gy: Int): Float =
+            map[(gy * size / GRID).coerceAtMost(size - 1) * size + (gx * size / GRID).coerceAtMost(size - 1)]
+        var inMain = 0
+        var unsure = 0
+        var inter = 0
+        var union = 0
+        val chk = check
+        for (gy in 0 until GRID) for (gx in 0 until GRID) {
+            val v = sample(mainMap, mainSize, gx, gy)
+            val a = v > 0.5f
+            if (a) inMain++
+            if (v > 0.15f && v < 0.85f) unsure++
+            if (chk != null) {
+                val bb = sample(chk, Saliency.U2NETP.size, gx, gy) > 0.5f
+                if (a && bb) inter++
+                if (a || bb) union++
             }
         }
-        small.recycle()
-        val c0 = conf ?: return@withContext false
-
-        keepMainObject(c0, w, hh)
-
-        val px = IntArray(w * hh)
-        var covered = 0
-        for (i in 0 until w * hh) {
-            // borda firme, mas ainda suave
-            val t = ((c0[i] - 0.35f) / 0.3f).coerceIn(0f, 1f)
-            val a = (t * t * (3f - 2f * t) * 255f).toInt()
-            if (a > 128) covered++
-            px[i] = (a shl 24) or 0xFFFFFF
+        val cover = inMain.toFloat() / (GRID * GRID)
+        val unsureRatio = unsure.toFloat() / maxOf(1, inMain)
+        val iou = if (chk != null) inter.toFloat() / maxOf(1, union) else 1f
+        val reason = when {
+            cover < 0.03f -> "nenhum objeto em destaque"
+            cover > 0.85f -> "o objeto ocupa a imagem inteira"
+            iou < 0.7f -> "imagem confusa, os modelos não concordaram sobre o objeto"
+            unsureRatio > 0.35f -> "borda do objeto indefinida"
+            else -> null
         }
-
-        val ratio = covered.toFloat() / (w * hh)
-        // objeto muito pequeno ou ocupando quase tudo: não vale separar
-        if (ratio < 0.01f || ratio > 0.9f) {
-            lastError = if (ratio < 0.01f) "nenhum objeto em destaque na foto" else "o objeto ocupa a foto inteira"
+        if (reason != null) {
+            small.recycle()
+            lastError = reason
             out.delete()
             return@withContext false
         }
 
-        val mb = Bitmap.createBitmap(px, w, hh, Bitmap.Config.ARGB_8888)
+        // ---- máscara na resolução de trabalho ----
+        val sp = IntArray(mainMap.size) { i -> ((mainMap[i] * 255f).toInt().coerceIn(0, 255) shl 24) or 0xFFFFFF }
+        val sb = Bitmap.createBitmap(sp, mainSize, mainSize, Bitmap.Config.ARGB_8888)
+        val up = Bitmap.createScaledBitmap(sb, w, h, true)
+        val upx = IntArray(w * h)
+        up.getPixels(upx, 0, w, 0, 0, w, h)
+        if (up !== sb) up.recycle()
+        sb.recycle()
+        small.recycle()
+        val conf = FloatArray(w * h) { i -> ((upx[i] ushr 24) and 0xFF) / 255f }
+
+        keepMainObject(conf, w, h)
+        fillHoles(conf, w, h)
+
+        val px = IntArray(w * h)
+        for (i in 0 until w * h) {
+            // borda firme e limpa
+            val t = ((conf[i] - 0.4f) / 0.2f).coerceIn(0f, 1f)
+            val a = (t * t * (3f - 2f * t) * 255f).toInt()
+            px[i] = (a shl 24) or 0xFFFFFF
+        }
+        val mb = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
         val tmp = File(out.path + ".tmp")
         tmp.outputStream().use { mb.compress(Bitmap.CompressFormat.PNG, 100, it) }
         mb.recycle()
         tmp.renameTo(out)
     }
 
-    /**
-     * Fica só com o elemento principal: separa as manchas do recorte, dá nota para cada uma
-     * (tamanho x proximidade do centro) e apaga as manchas pequenas ou afastadas.
-     */
+    /** Fica só com o elemento principal: maior mancha e mais central; apaga manchas pequenas ou afastadas. */
     private fun keepMainObject(c: FloatArray, w: Int, h: Int) {
         val n = w * h
         val label = IntArray(n)
         val queue = IntArray(n)
-        val areas = ArrayList<Int>()
         val scores = ArrayList<Double>()
         var next = 0
         for (start in 0 until n) {
@@ -174,7 +166,6 @@ object Depth {
             val cx = sx / area / w - 0.5
             val cy = sy / area / h - 0.5
             val center = kotlin.math.exp(-(cx * cx + cy * cy) / (2 * 0.3 * 0.3))
-            areas += area
             scores += area * (0.35 + 0.65 * center)
         }
         if (next <= 1) return
@@ -185,5 +176,32 @@ object Depth {
             val l = label[i]
             if (l != 0 && !keep[l]) c[i] = 0f
         }
+    }
+
+    /** Preenche buracos dentro do objeto (partes do fundo totalmente cercadas pelo objeto). */
+    private fun fillHoles(c: FloatArray, w: Int, h: Int) {
+        val n = w * h
+        val outside = BooleanArray(n)
+        val queue = IntArray(n)
+        var qt = 0
+        fun push(p: Int) {
+            if (!outside[p] && c[p] < 0.5f) {
+                outside[p] = true
+                queue[qt++] = p
+            }
+        }
+        for (x in 0 until w) { push(x); push((h - 1) * w + x) }
+        for (y in 0 until h) { push(y * w); push(y * w + w - 1) }
+        var qh = 0
+        while (qh < qt) {
+            val p = queue[qh++]
+            val x = p % w
+            val y = p / w
+            if (x > 0) push(p - 1)
+            if (x < w - 1) push(p + 1)
+            if (y > 0) push(p - w)
+            if (y < h - 1) push(p + w)
+        }
+        for (i in 0 until n) if (c[i] < 0.5f && !outside[i]) c[i] = 1f
     }
 }
