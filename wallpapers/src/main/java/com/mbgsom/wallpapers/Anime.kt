@@ -11,6 +11,38 @@ object Quality {
     val LEVELS = listOf(3840 to "4K", 3088 to "QHD+", 2316 to "Full HD+")
 }
 
+/**
+ * Estilo visual (combina com qualquer tema).
+ * wh = termo no Wallhaven; color = cor dominante (hex) no Wallhaven; booru = tag no Danbooru/Safebooru/Konachan;
+ * subs/rq = comunidades e busca no Reddit; cats = categorias do Wallhaven (logos costumam estar em "geral").
+ */
+class AnimeStyle(
+    val label: String,
+    val wh: String,
+    val color: String?,
+    val booru: String,
+    val subs: String,
+    val rq: String,
+    val cats: String = "010",
+)
+
+object AnimeStyles {
+    val NONE = AnimeStyle("Qualquer estilo", "", null, "", Anime.SUBS, "")
+    val ALL = listOf(
+        NONE,
+        AnimeStyle("Logo / tipografia", "logo typography", "000000", "logo",
+            "Amoledbackgrounds+MinimalWallpaper+Animewallpaper", "logo", cats = "110"),
+        AnimeStyle("Fundo preto (AMOLED)", "minimalism dark", "000000", "black_background",
+            "Amoledbackgrounds+Animewallpaper", "anime"),
+        AnimeStyle("Minimalista", "minimalism", null, "simple_background",
+            "MinimalWallpaper+Animewallpaper", "anime minimal"),
+        AnimeStyle("Neon", "neon", null, "neon_lights", "Animewallpaper+outrun+Cyberpunk", "neon"),
+        AnimeStyle("Silhueta", "silhouette", null, "silhouette", "Animewallpaper+Amoledbackgrounds", "silhouette"),
+        AnimeStyle("Texto em destaque", "text", "000000", "text_focus",
+            "Amoledbackgrounds+Animewallpaper", "text", cats = "110"),
+    )
+}
+
 /** Temas de anime: rótulo, busca (Wallhaven/Reddit) e tag (Safebooru/Konachan). */
 class AnimeTopic(val label: String, val query: String, val tag: String)
 

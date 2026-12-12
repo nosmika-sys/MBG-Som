@@ -233,6 +233,7 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
     var quality by remember { mutableIntStateOf(Quality.LEVELS.indexOfFirst { it.first == Quality.minH }.coerceAtLeast(0)) }
     var animeMode by remember { mutableStateOf(false) }
     var atopic by remember { mutableStateOf(Anime.TOPICS[0]) }
+    var astyle by remember { mutableStateOf(AnimeStyles.NONE) }
     var sub by remember { mutableStateOf(Reddit.SUBS[0].first) }
     var rsort by remember { mutableStateOf("top:month") }
     var after by remember { mutableStateOf<String?>(null) }
@@ -272,16 +273,27 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                     items = Favorites.all(prefs)
                 } else if (source == 3 && animeMode) {
                     // modo anime: Wallhaven (categoria anime), Safebooru, Konachan e Reddit de anime
-                    val term = qq.ifBlank { atopic.query }
-                    val tag = if (qq.isNotBlank()) Anime.tagOf(qq) else atopic.tag
+                    val st = astyle
+                    val baseTerm = qq.ifBlank { atopic.query }
+                    // tema + estilo (ex.: "cyberpunk edgerunners" + "logo typography")
+                    val term = listOf(if (st === AnimeStyles.NONE) baseTerm else baseTerm.removePrefix("anime").trim().ifBlank { "anime" }, st.wh)
+                        .filter { it.isNotBlank() }.joinToString(" ")
+                    val topicTag = if (qq.isNotBlank()) Anime.tagOf(qq) else atopic.tag
+                    val tags = listOf(topicTag, st.booru).filter { it.isNotBlank() }.joinToString(" ")
+                    // visitante no Danbooru só pode 1 tag além da classificação: o estilo tem prioridade
+                    val dbTag = if (st.booru.isNotBlank()) st.booru else topicTag
+                    val whColor = color ?: st.color
+                    val whSort = if (qq.isBlank() && atopic.tag.isEmpty() && st === AnimeStyles.NONE) "toplist" else "relevance"
+                    val rq = listOf(if (qq.isNotBlank()) qq else if (atopic.tag.isEmpty()) "" else atopic.query.removePrefix("anime "), st.rq)
+                        .filter { it.isNotBlank() }.joinToString(" ")
                     val p = page
                     val res = coroutineScope {
-                        val a = async { runCatching { Wallhaven.search(term, if (qq.isBlank() && atopic.tag.isEmpty()) "toplist" else "relevance", "010", only4k, p + 1, null, color, range, portraitOnly).items }.getOrDefault(emptyList()) }
-                        val s1 = async { runCatching { Anime.safebooru(tag, p, portraitOnly) }.getOrDefault(emptyList()) }
-                        val k = async { runCatching { Anime.konachan(tag, p, portraitOnly) }.getOrDefault(emptyList()) }
-                        val db = async { runCatching { Anime.danbooru(tag, p, portraitOnly) }.getOrDefault(emptyList()) }
-                        val a2 = async { runCatching { Wallhaven.search(term, "favorites", "010", only4k, p + 1, null, color, range, portraitOnly).items }.getOrDefault(emptyList()) }
-                        val r = async { runCatching { Reddit.list(Anime.SUBS, "top:all", if (p == 0) null else after, only4k, portraitOnly, if (qq.isNotBlank()) qq else if (atopic.tag.isEmpty()) "" else atopic.query.removePrefix("anime ")) }.getOrNull() }
+                        val a = async { runCatching { Wallhaven.search(term, whSort, st.cats, only4k, p + 1, null, whColor, range, portraitOnly).items }.getOrDefault(emptyList()) }
+                        val s1 = async { runCatching { Anime.safebooru(tags, p, portraitOnly) }.getOrDefault(emptyList()) }
+                        val k = async { runCatching { Anime.konachan(tags, p, portraitOnly) }.getOrDefault(emptyList()) }
+                        val db = async { runCatching { Anime.danbooru(dbTag, p, portraitOnly) }.getOrDefault(emptyList()) }
+                        val a2 = async { runCatching { Wallhaven.search(term, "favorites", st.cats, only4k, p + 1, null, whColor, range, portraitOnly).items }.getOrDefault(emptyList()) }
+                        val r = async { runCatching { Reddit.list(st.subs, "top:all", if (p == 0) null else after, only4k, portraitOnly, rq) }.getOrNull() }
                         listOf(a.await(), db.await(), s1.await(), k.await(), a2.await(), r.await()?.first ?: emptyList()) to r.await()?.second
                     }
                     if (myId != searchId) return
@@ -448,6 +460,16 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                                 atopic = t
                                 newSearch()
                             }, label = { Text(t.label) })
+                        }
+                    }
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Estilo:", color = Muted, fontSize = 12.sp)
+                        AnimeStyles.ALL.forEach { st ->
+                            FilterChip(selected = astyle === st, onClick = { astyle = st; newSearch() }, label = { Text(st.label) })
                         }
                     }
                     Text("Fontes de anime: Wallhaven, Danbooru, Safebooru, Konachan e Reddit · só conteúdo para todos os públicos", fontSize = 11.sp, color = Muted)
