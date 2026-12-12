@@ -49,7 +49,9 @@ object LockLink {
         try {
             onStatus("Baixando…")
             Wallhaven.download(wall, f) {}
-            onStatus("Separando camadas…")
+            onStatus("Calculando a profundidade…")
+            Depth.makeDepth(ctx, f, onStatus)
+            onStatus("Procurando o objeto principal…")
             Depth.makeMask(ctx, f, onStatus)
             Photos.setLock(ctx, f)
             val p = Prefs.of(ctx)

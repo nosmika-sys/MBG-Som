@@ -60,14 +60,17 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Baixar modelos de recorte U2-Net e ISNet (wallpapers)
+      - name: Baixar modelos de IA (recorte U2-Net/ISNet e profundidade Depth Anything V2)
         run: |
           mkdir -p wallpapers/src/main/assets
           curl -L --fail --retry 3 -o wallpapers/src/main/assets/u2netp.onnx \
             https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx
           curl -L --fail --retry 3 -o wallpapers/src/main/assets/isnet.onnx \
             https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx
+          curl -L --fail --retry 3 -o wallpapers/src/main/assets/depth.onnx \
+            https://github.com/fabio-sim/Depth-Anything-ONNX/releases/download/v2.0.0/depth_anything_v2_vits.onnx
           ls -l wallpapers/src/main/assets/
+          test $(stat -c %s wallpapers/src/main/assets/depth.onnx) -gt 50000000
           test $(stat -c %s wallpapers/src/main/assets/isnet.onnx) -gt 100000000
           test $(stat -c %s wallpapers/src/main/assets/u2netp.onnx) -gt 1000000
 

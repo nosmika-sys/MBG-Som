@@ -88,6 +88,8 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -170,13 +172,17 @@ private val SORTS = listOf(
 fun Root(tilt: TiltSensor) {
     var tab by remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<Wall?>(null) }
+    var similarReq by remember { mutableStateOf<String?>(null) }
     var showSettings by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 when (tab) {
-                    0 -> GalleryTab(onSelect = { selected = it }, onSettings = { showSettings = true })
+                    0 -> GalleryTab(
+                        onSelect = { selected = it }, onSettings = { showSettings = true },
+                        request = similarReq, onRequestDone = { similarReq = null },
+                    )
                     else -> LockTab(tilt)
                 }
             }
@@ -194,7 +200,11 @@ fun Root(tilt: TiltSensor) {
         val sel = selected
         if (sel != null) {
             BackHandler { selected = null }
-            DetailScreen(sel, tilt, onClose = { selected = null })
+            DetailScreen(sel, tilt, onClose = { selected = null }, onSimilar = {
+                similarReq = "like:${sel.id}"
+                selected = null
+                tab = 0
+            })
         }
         if (showSettings) SettingsDialog(tilt, onClose = { showSettings = false })
     }
@@ -202,7 +212,7 @@ fun Root(tilt: TiltSensor) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
+fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String? = null, onRequestDone: () -> Unit = {}) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs.of(ctx) }
     val scope = rememberCoroutineScope()
@@ -223,6 +233,7 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
     var rsort by remember { mutableStateOf("top:month") }
     var after by remember { mutableStateOf<String?>(null) }
     var ctopic by remember { mutableStateOf("") }
+    var recents by remember { mutableStateOf(Search.recent(prefs)) }
     var cOffset by remember { mutableIntStateOf(0) }
 
     val walls = remember { mutableStateListOf<Wall>() }
@@ -248,24 +259,45 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
             // busca mais páginas se o filtro "em pé" deixar poucos resultados
             var added = 0
             var tries = 0
-            while (added < 12 && tries < (if (source == 0) 4 else 3) && page < lastPage) {
+            while (added < 12 && tries < (if (source == 0) 4 else if (source == 3) 2 else 3) && page < lastPage) {
                 val items: List<Wall>
-                if (source == 2) {
-                    val (list, next) = Commons.list(ctopic, query, if (page == 0) 0 else cOffset, only4k, portraitOnly)
+                val qq = Search.translate(query)
+                if (source == 3) {
+                    // todas as fontes ao mesmo tempo, intercaladas
+                    val term = qq.ifBlank { topic }
+                    val p = page
+                    val res = coroutineScope {
+                        val a = async { runCatching { Wallhaven.search(term, if (term.isBlank()) "toplist" else "relevance", categories(), only4k, p + 1, null, color, range, portraitOnly).items }.getOrDefault(emptyList()) }
+                        val b = async { runCatching { Reddit.list(ALL_SUBS, "top:year", if (p == 0) null else after, only4k, portraitOnly, term) }.getOrNull() }
+                        val c = async { runCatching { Commons.list("", term, if (p == 0) 0 else cOffset, only4k, portraitOnly) }.getOrNull() }
+                        Triple(a.await(), b.await(), c.await())
+                    }
+                    if (myId != searchId) return
+                    after = res.second?.second
+                    cOffset = res.third?.second ?: cOffset
+                    val lists = listOf(res.first, res.second?.first ?: emptyList(), res.third?.first ?: emptyList())
+                    val mixed = ArrayList<Wall>()
+                    val maxLen = lists.maxOf { it.size }
+                    for (i in 0 until maxLen) for (l in lists) if (i < l.size) mixed += l[i]
+                    page += 1
+                    lastPage = if (mixed.isEmpty()) page else page + 1
+                    items = mixed
+                } else if (source == 2) {
+                    val (list, next) = Commons.list(ctopic, qq, if (page == 0) 0 else cOffset, only4k, portraitOnly)
                     if (myId != searchId) return
                     cOffset = next ?: 0
                     page += 1
                     lastPage = if (next == null) page else page + 1
                     items = list
                 } else if (source == 1) {
-                    val (list, next) = Reddit.list(sub, rsort, if (page == 0) null else after, only4k, portraitOnly, query)
+                    val (list, next) = Reddit.list(sub, rsort, if (page == 0) null else after, only4k, portraitOnly, qq)
                     if (myId != searchId) return
                     after = next
                     page += 1
                     lastPage = if (next == null) page else page + 1
                     items = list
                 } else {
-                    val q = query.ifBlank { topic }
+                    val q = qq.ifBlank { topic }
                     val r = Wallhaven.search(q, sorting, categories(), only4k, page + 1, seed, color, range, portraitOnly)
                     if (myId != searchId) return
                     page = r.page
@@ -292,7 +324,15 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
         scope.launch { loadMore(reset = true) }
     }
 
-    LaunchedEffect(Unit) { loadMore(reset = true) }
+    LaunchedEffect(Unit) { if (request == null) loadMore(reset = true) }
+    LaunchedEffect(request) {
+        val r = request ?: return@LaunchedEffect
+        source = 0
+        query = r
+        sorting = "relevance"
+        onRequestDone()
+        newSearch()
+    }
 
     val grid = rememberLazyGridState()
     val nearEnd by remember {
@@ -325,7 +365,7 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Wallhaven", "Reddit", "Wikimedia (fotos premiadas)").forEachIndexed { i, l ->
+                    listOf("Wallhaven", "Reddit", "Wikimedia (fotos premiadas)", "Todas").forEachIndexed { i, l ->
                         FilterChip(selected = source == i, onClick = { source = i; newSearch() }, label = { Text("Fonte: $l") })
                     }
                 }
@@ -334,16 +374,34 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    placeholder = { Text(if (source == 1) "Buscar nesta comunidade (inglês)" else "Buscar (em inglês: nature, space, car, city…)") },
+                    placeholder = { Text(if (source == 1) "Buscar nesta comunidade (pode ser em português)" else "Buscar (pode ser em português: praia, carros, lua…)") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {
                         focus.clearFocus()
                         if (source == 0 && query.isNotBlank() && sorting == "toplist") sorting = "relevance"
+                        Search.remember(prefs, query)
+                        recents = Search.recent(prefs)
                         newSearch()
                     }),
                     shape = RoundedCornerShape(14.dp),
                 )
-                if (source == 0) {
+                if (recents.isNotEmpty()) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Recentes:", color = Muted, fontSize = 12.sp)
+                        recents.forEach { r ->
+                            FilterChip(selected = query == r, onClick = {
+                                query = r
+                                if (source == 0 && sorting == "toplist") sorting = "relevance"
+                                newSearch()
+                            }, label = { Text(r) })
+                        }
+                    }
+                }
+                if (source == 0 || source == 3) {
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SORTS.forEach { s ->
@@ -361,7 +419,7 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
                     }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TOPICS.forEach { (l, q) ->
+                    (TOPICS + Search.MORE_TOPICS).forEach { (l, q) ->
                         FilterChip(selected = query.isBlank() && topic == q, onClick = {
                             query = ""
                             topic = q
@@ -419,7 +477,7 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
                         label = { Text(if (portraitOnly) "Só em pé" else "Em pé + deitadas (cortadas)") })
                     FilterChip(selected = only4k, onClick = { only4k = !only4k; newSearch() },
                         label = { Text(if (only4k) "Somente 4K" else "QHD+ ou maior") })
-if (source == 0) {
+if (source == 0 || source == 3) {
                     FilterChip(selected = general, onClick = { if (anime || people) { general = !general; newSearch() } }, label = { Text("Geral") })
                     FilterChip(selected = anime, onClick = { if (general || people) { anime = !anime; newSearch() } }, label = { Text("Anime") })
                     FilterChip(selected = people, onClick = { if (general || anime) { people = !people; newSearch() } }, label = { Text("Pessoas") })
@@ -474,7 +532,7 @@ if (source == 0) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
+private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit, onSimilar: () -> Unit = {}) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs.of(ctx) }
     val scope = rememberCoroutineScope()
@@ -520,21 +578,33 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
                 val f = File(Photos.previewDir(ctx), "${wall.id}.img")
                 Photos.cleanPreviews(ctx, f)
                 Wallhaven.download(wall, f) { progress = it }
-                if (!Prefs.layers(prefs)) {
-                    stage = "Camadas desligadas — ligue em Ajustes > Camadas de profundidade"
-                } else {
-                    stage = "Separando camadas de profundidade…"
-                    val ok = Depth.makeMask(ctx, f) { stage = it }
-                    hasMask = ok
-                    stage = if (ok) "Objeto principal separado em camadas"
-                    else "Sem recorte: ${Depth.lastError ?: "sem objeto"} — usando profundidade pelo cenário"
-                }
                 file = f
                 dims = wPx to hPx
+                val layersOn = Prefs.layers(prefs)
+                // 1) profundidade de cada ponto (o efeito principal)
+                if (layersOn) {
+                    stage = "Calculando a profundidade da imagem…"
+                    Depth.makeDepth(ctx, f) { stage = it }
+                }
                 scene = withContext(Dispatchers.Default) {
-                    Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), Prefs.layers(prefs), Prefs.blurBg(prefs))
+                    Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), layersOn)
                 }
                 if (scene == null) error = "Não foi possível abrir a imagem"
+                if (!layersOn) {
+                    stage = "Profundidade desligada — ligue em Ajustes > Camadas de profundidade"
+                } else {
+                    hasMask = true
+                    // 2) objeto principal, só para o relógio poder passar atrás dele
+                    stage = "Profundidade pronta · procurando o objeto principal…"
+                    val ok = Depth.makeMask(ctx, f) { stage = "Profundidade pronta · " + it.lowercase() }
+                    if (ok) {
+                        scene = withContext(Dispatchers.Default) {
+                            Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), useLayers)
+                        }
+                    }
+                    stage = if (ok) "Profundidade em várias camadas + objeto separado (relógio passa atrás)"
+                    else "Profundidade em várias camadas"
+                }
             } catch (e: Exception) {
                 error = "Falha ao baixar: ${e.message}"
             }
@@ -589,6 +659,13 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 80.dp, end = 8.dp)
                 .background(if (showCut) Accent else Color(0x88000000), RoundedCornerShape(20.dp)),
         ) { Text(if (showCut) "Ver imagem" else "Ver recorte", color = Color.White) }
+        if (!wall.id.startsWith("r_") && !wall.id.startsWith("c_")) {
+            TextButton(
+                onClick = onSimilar,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 132.dp, end = 8.dp)
+                    .background(Color(0x88000000), RoundedCornerShape(20.dp)),
+            ) { Text("Mais parecidos", color = Color.White) }
+        }
 
         Column(
             Modifier
@@ -624,12 +701,12 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
                     if (f != null) scope.launch {
                         val (pw, ph) = dims
                         scene = withContext(Dispatchers.Default) {
-                            Photos.loadScene(f, pw, ph, Prefs.intensity(prefs), useLayers, Prefs.blurBg(prefs))
+                            Photos.loadScene(f, pw, ph, Prefs.intensity(prefs), useLayers)
                         }
                     }
                 }) {
                     Checkbox(checked = useLayers, onCheckedChange = null)
-                    Text("Usar camadas (objeto separado do fundo) nesta imagem", color = Color.White, fontSize = 13.sp)
+                    Text("Usar profundidade nesta imagem (desmarcado: a imagem toda se move junto)", color = Color.White, fontSize = 13.sp)
                 }
             }
             Text("Aplicar em:", color = Color.White, fontSize = 13.sp)
@@ -759,8 +836,8 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Camadas de profundidade")
-                        Text("Separa o objeto da foto do fundo para o parallax ter profundidade", fontSize = 11.sp, color = Muted)
+                        Text("Profundidade (várias camadas)")
+                        Text("Cada ponto da foto se move conforme a distância, sem recortes", fontSize = 11.sp, color = Muted)
                     }
                     Switch(checked = layers, onCheckedChange = {
                         layers = it
@@ -769,8 +846,10 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
                             val app = ctx.applicationContext
                             AppScope.launch {
                                 // cria as camadas dos wallpapers que já estão aplicados
-                                runCatching { Depth.makeMask(app, Photos.currentFile(app)) }
-                                runCatching { Depth.makeMask(app, Photos.lockFile(app)) }
+                                for (f in listOf(Photos.currentFile(app), Photos.lockFile(app))) {
+                                    runCatching { Depth.makeDepth(app, f) }
+                                    runCatching { Depth.makeMask(app, f) }
+                                }
                                 Prefs.of(app).edit()
                                     .putLong(Prefs.PHOTO, System.currentTimeMillis())
                                     .putLong(Prefs.LOCK_VER, System.currentTimeMillis())
@@ -794,16 +873,6 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
                     Switch(checked = zoomWake, onCheckedChange = {
                         zoomWake = it
                         prefs.edit().putBoolean(Prefs.ZOOM_WAKE, it).apply()
-                    })
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Desfocar o fundo (modo retrato)")
-                        Text("Só em imagens com objeto separado", fontSize = 11.sp, color = Muted)
-                    }
-                    Switch(checked = blurBg, onCheckedChange = {
-                        blurBg = it
-                        prefs.edit().putBoolean(Prefs.BLUR_BG, it).apply()
                     })
                 }
                 Spacer(Modifier.height(14.dp))
@@ -856,3 +925,6 @@ fun demoTarget(start: Long): Pair<Float, Float>? {
     val a = t * 2f * Math.PI.toFloat() / 1.6f
     return kotlin.math.sin(a) * 0.95f to kotlin.math.sin(a * 0.5f) * 0.45f
 }
+
+/** Comunidades usadas na busca "Todas as fontes". */
+private const val ALL_SUBS = "MobileWallpaper+wallpaper+wallpapers+Amoledbackgrounds+iphonewallpapers+VerticalWallpapers+EarthPorn+ImaginaryLandscapes"

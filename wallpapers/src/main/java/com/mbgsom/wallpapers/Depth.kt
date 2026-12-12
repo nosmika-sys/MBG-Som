@@ -16,10 +16,46 @@ object Depth {
     private const val WORK_W = 1080
     private const val GRID = 256
 
+    fun depthFile(img: File) = File(img.path + ".depth.png")
     fun maskFile(img: File) = File(img.path + ".mask2.png") // .mask2: recortes antigos (modelo fraco) são ignorados
 
     /** Motivo de não ter separado (para mostrar na tela). */
     @Volatile var lastError: String? = null
+
+    /** Calcula a profundidade de cada ponto da foto (perto = claro). Sempre dá um resultado. */
+    suspend fun makeDepth(ctx: Context, img: File, onStatus: (String) -> Unit = {}): Boolean = withContext(Dispatchers.Default) {
+        val out = depthFile(img)
+        if (out.exists() && out.length() > 0) return@withContext true
+        val app = ctx.applicationContext
+        if (!Saliency.available(app, Saliency.DEPTH)) { lastError = "modelo de profundidade não veio no app"; return@withContext false }
+        val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(img.path, b)
+        if (b.outWidth <= 0) return@withContext false
+        var s = 1
+        while (b.outWidth / (s * 2) >= 1036 && b.outHeight / (s * 2) >= 1036) s *= 2
+        val raw = BitmapFactory.decodeFile(img.path, BitmapFactory.Options().apply { inSampleSize = s })
+            ?: return@withContext false
+        onStatus("Calculando a profundidade da imagem…")
+        val d = try {
+            Saliency.run(app, raw, Saliency.DEPTH)
+        } catch (e: Throwable) {
+            lastError = "erro na profundidade: ${e.message ?: e.javaClass.simpleName}"
+            null
+        } finally {
+            raw.recycle()
+        }
+        if (d == null) return@withContext false
+        val n = Saliency.DEPTH.size
+        val px = IntArray(n * n) { i ->
+            val v = (d[i] * 255f).toInt().coerceIn(0, 255)
+            (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+        }
+        val bmp = Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888)
+        val tmp = File(out.path + ".tmp")
+        tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bmp.recycle()
+        tmp.renameTo(out)
+    }
 
     suspend fun makeMask(ctx: Context, img: File, onStatus: (String) -> Unit = {}): Boolean = withContext(Dispatchers.Default) {
         lastError = null

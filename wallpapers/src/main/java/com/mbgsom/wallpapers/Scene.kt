@@ -12,7 +12,16 @@ import android.graphics.Paint
  * depthTop/depthBottom diferentes = profundidade em degradê (céu longe, chão perto),
  * desenhada entortando a imagem suavemente, sem cortes.
  */
-class Layer(val bitmap: Bitmap, val depth: Float, val depthTop: Float = depth, val depthBottom: Float = depth)
+class Layer(
+    val bitmap: Bitmap,
+    val depth: Float,
+    val depthTop: Float = depth,
+    val depthBottom: Float = depth,
+    /** Mapa de profundidade em grade (cols+1)*(rows+1): cada ponto se move conforme a distância. */
+    val grid: FloatArray? = null,
+    val cols: Int = 0,
+    val rows: Int = 0,
+)
 
 /**
  * Conjunto de camadas prontas.
@@ -27,6 +36,7 @@ class Scene(
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val camera = Camera()
     private val mtx = Matrix()
+    private var gridVerts = FloatArray(0)
     private val rows = 48
     private val verts = FloatArray(2 * (rows + 1) * 2)
 
@@ -70,7 +80,25 @@ class Scene(
                 mtx.postTranslate(cx, cy)
                 canvas.concat(mtx)
             }
-            if (l.depthTop == l.depthBottom) {
+            val g = l.grid
+            if (g != null && l.cols > 0 && l.rows > 0) {
+                // estilo iPhone: a imagem inteira, sem recorte, se deforma pela profundidade
+                val need = (l.cols + 1) * (l.rows + 1) * 2
+                if (gridVerts.size < need) gridVerts = FloatArray(need)
+                val v = gridVerts
+                val cw = l.bitmap.width.toFloat() / l.cols
+                val ch = l.bitmap.height.toFloat() / l.rows
+                var k = 0
+                var gi = 0
+                for (r in 0..l.rows) {
+                    for (c in 0..l.cols) {
+                        val d = g[gi++]
+                        v[k++] = c * cw - margin - x * margin * d
+                        v[k++] = r * ch - margin - y * margin * d
+                    }
+                }
+                canvas.drawBitmapMesh(l.bitmap, l.cols, l.rows, v, 0, null, 0, paint)
+            } else if (l.depthTop == l.depthBottom) {
                 val dx = -margin - x * margin * l.depth
                 val dy = -margin - y * margin * l.depth
                 canvas.drawBitmap(l.bitmap, dx, dy, paint)

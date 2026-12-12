@@ -20,9 +20,12 @@ object Saliency {
         val size: Int,
         val mean: FloatArray,
         val std: FloatArray,
+        val divMax: Boolean = true, // true: divide pelo maior pixel (U²-Net/ISNet); false: por 255
     )
 
     val ISNET = Model("isnet.onnx", 1024, floatArrayOf(0.5f, 0.5f, 0.5f), floatArrayOf(1f, 1f, 1f))
+    /** Depth Anything V2 (small): estima a profundidade de cada ponto da foto. */
+    val DEPTH = Model("depth.onnx", 518, floatArrayOf(0.485f, 0.456f, 0.406f), floatArrayOf(0.229f, 0.224f, 0.225f), divMax = false)
     val U2NETP = Model("u2netp.onnx", 320, floatArrayOf(0.485f, 0.456f, 0.406f), floatArrayOf(0.229f, 0.224f, 0.225f))
 
     private val sessions = HashMap<String, OrtSession>()
@@ -67,7 +70,8 @@ object Saliency {
         if (img !== src) img.recycle()
 
         var maxV = 1
-        for (c in px) maxV = maxOf(maxV, (c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
+        if (m.divMax) for (c in px) maxV = maxOf(maxV, (c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
+        else maxV = 255
         val fb = FloatBuffer.allocate(3 * n)
         val arr = fb.array()
         for (i in 0 until n) {
@@ -80,8 +84,19 @@ object Saliency {
         val out = FloatArray(n)
         input.use {
             s.run(mapOf(s.inputNames.first() to input)).use { res ->
+                val raw = res.get(0).value
                 @Suppress("UNCHECKED_CAST")
-                val plane = (res.get(0).value as Array<Array<Array<FloatArray>>>)[0][0]
+                val plane: Array<FloatArray> = when (raw) {
+                    is Array<*> -> {
+                        val a0 = raw[0]
+                        if (a0 is Array<*> && a0.isNotEmpty() && a0[0] is Array<*>) {
+                            (a0 as Array<Array<FloatArray>>)[0]      // [1,1,H,W]
+                        } else {
+                            a0 as Array<FloatArray>                   // [1,H,W]
+                        }
+                    }
+                    else -> throw IllegalStateException("saída inesperada do modelo")
+                }
                 var mn = Float.MAX_VALUE
                 var mx = -Float.MAX_VALUE
                 for (y in 0 until size) {

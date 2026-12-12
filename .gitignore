@@ -9,3 +9,4 @@ app/src/main/assets/firmware.bin
 app/src/main/assets/firmware_version.txt
 wallpapers/src/main/assets/u2netp.onnx
 wallpapers/src/main/assets/isnet.onnx
+wallpapers/src/main/assets/depth.onnx
