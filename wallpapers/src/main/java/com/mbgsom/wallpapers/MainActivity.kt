@@ -385,7 +385,7 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                     items = r.items
                 }
                 val known = walls.map { it.id }.toHashSet()
-                val fresh = items.filter { it.id !in known }
+                val fresh = items.filter { it.id !in known }.distinctBy { it.id } // sem repetidas (a grade fecha com ids iguais)
                 walls.addAll(fresh)
                 added += fresh.size
                 tries++
@@ -621,7 +621,7 @@ if (source == 0 || source == 3) {
             }
         }
 
-        items(walls, key = { it.id }) { w ->
+        items(walls.distinctBy { it.id }, key = { it.id }) { w ->
             Box(
                 Modifier
                     .fillMaxWidth()
