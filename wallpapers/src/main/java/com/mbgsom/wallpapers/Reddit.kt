@@ -12,11 +12,23 @@ object Reddit {
         "iphonewallpapers" to "iPhone",
         "PhoneWallpapers" to "Phone",
         "VerticalWallpapers" to "Verticais",
+        "Animewallpaper" to "Anime",
+        "MinimalWallpaper" to "Minimalista",
+        "outrun" to "Synthwave",
+        "Cyberpunk" to "Cyberpunk",
+        "ImaginaryLandscapes" to "Paisagens (arte)",
+        "ImaginaryCityscapes" to "Cidades (arte)",
+        "ImaginaryTechnology" to "Ficção científica",
         "EarthPorn" to "Natureza (fotos)",
+        "SkyPorn" to "Céu (fotos)",
         "SpacePorn" to "Espaço (fotos)",
         "CityPorn" to "Cidades (fotos)",
+        "AutumnPorn" to "Outono",
+        "WinterPorn" to "Inverno",
+        "AnimalPorn" to "Animais (fotos)",
         "carporn" to "Carros (fotos)",
         "wallpaper" to "Geral",
+        "wallpapers" to "Geral 2",
     )
 
     val SORTS = listOf(
@@ -26,12 +38,20 @@ object Reddit {
 
     /** Devolve os wallpapers e o marcador da próxima página (null = acabou). */
     suspend fun list(
-        sub: String, sort: String, after: String?, only4k: Boolean, portraitOnly: Boolean,
+        sub: String, sort: String, after: String?, only4k: Boolean, portraitOnly: Boolean, query: String = "",
     ): Pair<List<Wall>, String?> = withContext(Dispatchers.IO) {
         val (kind, t) = sort.split(":").let { it[0] to it.getOrElse(1) { "" } }
-        val sb = StringBuilder("https://www.reddit.com/r/").append(sub).append('/').append(kind)
-            .append(".json?limit=60&raw_json=1")
-        if (kind == "top" && t.isNotEmpty()) sb.append("&t=").append(t)
+        val sb = StringBuilder("https://www.reddit.com/r/").append(sub)
+        if (query.isNotBlank()) {
+            // busca dentro da comunidade
+            sb.append("/search.json?limit=60&raw_json=1&restrict_sr=1&q=")
+                .append(java.net.URLEncoder.encode(query.trim(), "UTF-8"))
+                .append("&sort=").append(if (kind == "new") "new" else if (kind == "hot") "hot" else "top")
+            if (t.isNotEmpty()) sb.append("&t=").append(t)
+        } else {
+            sb.append('/').append(kind).append(".json?limit=60&raw_json=1")
+            if (kind == "top" && t.isNotEmpty()) sb.append("&t=").append(t)
+        }
         if (after != null) sb.append("&after=").append(after)
 
         val c = Wallhaven.open(sb.toString())

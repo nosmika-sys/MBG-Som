@@ -52,6 +52,7 @@ fun LockContent(
     showHint: Boolean = true,
     hint: String = "Arraste para cima para desbloquear",
     fingerprintY: Float? = null,
+    showClock: Boolean = true,
 ) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(style.seconds) {
@@ -112,7 +113,7 @@ fun LockContent(
             }
         }
 
-        Column(
+        if (showClock) Column(
             horizontalAlignment = hAlign,
             modifier = Modifier
                 .fillMaxWidth()

@@ -195,6 +195,7 @@ fun LockTab(tilt: TiltSensor) {
             showHint = lockType == 1,
             hint = when (unlockMode) { 3 -> "Encoste na digital para desbloquear"; 1 -> "Toque duas vezes para desbloquear"; 2 -> "Toque para desbloquear"; else -> "Arraste para cima para desbloquear" },
             fingerprintY = if (lockType == 1 && unlockMode == 3) fpY else null,
+            showClock = lockType == 1 || wallClock,
             modifier = Modifier
                 .width(previewWidth)
                 .aspectRatio(aspect)
@@ -334,15 +335,15 @@ fun LockTab(tilt: TiltSensor) {
                     )
                     null -> {}
                 }
-                Toggle("Desenhar o relógio MBG no bloqueio", wallClock) {
+                Text(
+                    "Neste modo vale o relógio da Samsung (ela não deixa remover o dela). Edite fonte, cor e tamanho em " +
+                        "Configurações > Tela de bloqueio e AOD > Editar. Para usar o relógio MBG editável, escolha \"Tela MBG por cima\".",
+                    fontSize = 12.sp, color = Color.White, modifier = Modifier.padding(top = 6.dp),
+                )
+                Toggle("Desenhar também o relógio MBG (fica duplicado)", wallClock) {
                     wallClock = it
                     prefs.edit().putBoolean(Prefs.WALL_CLOCK, it).apply()
                 }
-                Text(
-                    "A Samsung também mostra o relógio dela. Para não ficar duplicado, desligue este ou " +
-                        "deixe o da Samsung pequeno em Configurações > Tela de bloqueio > Editar.",
-                    fontSize = 11.sp, color = LMuted,
-                )
             } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

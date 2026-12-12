@@ -222,6 +222,8 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
     var sub by remember { mutableStateOf(Reddit.SUBS[0].first) }
     var rsort by remember { mutableStateOf("top:month") }
     var after by remember { mutableStateOf<String?>(null) }
+    var ctopic by remember { mutableStateOf("") }
+    var cOffset by remember { mutableIntStateOf(0) }
 
     val walls = remember { mutableStateListOf<Wall>() }
     var page by remember { mutableIntStateOf(0) }
@@ -246,10 +248,17 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
             // busca mais páginas se o filtro "em pé" deixar poucos resultados
             var added = 0
             var tries = 0
-            while (added < 12 && tries < (if (source == 1) 3 else 4) && page < lastPage) {
+            while (added < 12 && tries < (if (source == 0) 4 else 3) && page < lastPage) {
                 val items: List<Wall>
-                if (source == 1) {
-                    val (list, next) = Reddit.list(sub, rsort, if (page == 0) null else after, only4k, portraitOnly)
+                if (source == 2) {
+                    val (list, next) = Commons.list(ctopic, query, if (page == 0) 0 else cOffset, only4k, portraitOnly)
+                    if (myId != searchId) return
+                    cOffset = next ?: 0
+                    page += 1
+                    lastPage = if (next == null) page else page + 1
+                    items = list
+                } else if (source == 1) {
+                    val (list, next) = Reddit.list(sub, rsort, if (page == 0) null else after, only4k, portraitOnly, query)
                     if (myId != searchId) return
                     after = next
                     page += 1
@@ -316,25 +325,25 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Wallhaven", "Reddit (celular)").forEachIndexed { i, l ->
+                    listOf("Wallhaven", "Reddit", "Wikimedia (fotos premiadas)").forEachIndexed { i, l ->
                         FilterChip(selected = source == i, onClick = { source = i; newSearch() }, label = { Text("Fonte: $l") })
                     }
                 }
-                if (source == 0) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    placeholder = { Text("Buscar (em inglês: nature, space, car, city…)") },
+                    placeholder = { Text(if (source == 1) "Buscar nesta comunidade (inglês)" else "Buscar (em inglês: nature, space, car, city…)") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {
                         focus.clearFocus()
-                        if (query.isNotBlank() && sorting == "toplist") sorting = "relevance"
+                        if (source == 0 && query.isNotBlank() && sorting == "toplist") sorting = "relevance"
                         newSearch()
                     }),
                     shape = RoundedCornerShape(14.dp),
                 )
+                if (source == 0) {
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SORTS.forEach { s ->
@@ -382,7 +391,7 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
                         )
                     }
                 }
-                } else {
+                } else if (source == 1) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Reddit.SUBS.forEach { (k, l) ->
                             FilterChip(selected = sub == k, onClick = { sub = k; newSearch() }, label = { Text(l) })
@@ -393,6 +402,17 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit) {
                             FilterChip(selected = rsort == k, onClick = { rsort = k; newSearch() }, label = { Text(l) })
                         }
                     }
+                } else {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Commons.TOPICS.forEach { (q, l) ->
+                            FilterChip(selected = query.isBlank() && ctopic == q, onClick = {
+                                query = ""
+                                ctopic = q
+                                newSearch()
+                            }, label = { Text(l) })
+                        }
+                    }
+                    Text("Fotos de uso livre, cortadas para o celular em alta resolução", fontSize = 11.sp, color = Muted)
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = !portraitOnly, onClick = { portraitOnly = !portraitOnly; newSearch() },
@@ -788,7 +808,7 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("Imagens: wallhaven.cc e reddit.com", fontSize = 11.sp, color = Muted)
+                Text("Imagens: wallhaven.cc, reddit.com e Wikimedia Commons", fontSize = 11.sp, color = Muted)
             }
         },
     )
