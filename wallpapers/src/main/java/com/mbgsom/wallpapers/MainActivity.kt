@@ -285,10 +285,18 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                             if (lgroup.label == "Animes") runCatching { Anime.danbooru("logo", p, portraitOnly) }.getOrDefault(emptyList()) else emptyList()
                         }
                         val r = async { runCatching { Reddit.list(Logos.SUBS, "top:all", if (p == 0) null else after, only4k, portraitOnly, if (generic) "logo" else "$name logo") }.getOrNull() }
-                        listOf(a.await(), r.await()?.first ?: emptyList(), a2.await(), db.await(), a3.await()) to r.await()?.second
+                        // imagens deitadas (de PC) encaixadas inteiras no celular
+                        val f1 = async { runCatching { Wallhaven.search(term, "relevance", "110", only4k, p + 1, null, whColor, range, false, fit = true).items }.getOrDefault(emptyList()) }
+                        val f2 = async { runCatching { Wallhaven.search(term, "favorites", "110", only4k, p + 1, null, whColor, range, false, fit = true).items }.getOrDefault(emptyList()) }
+                        val rf = async { runCatching { Reddit.list(Logos.SUBS, "top:all", null, only4k, false, if (generic) "logo" else "$name logo", fit = true).first }.getOrDefault(emptyList()) }
+                        // gerador: logo original em vetor montada sobre fundo preto
+                        val g = async { if (generic) null else runCatching { Logos.commons(name, if (p == 0) 0 else cOffset) }.getOrNull() }
+                        listOf(g.await()?.first ?: emptyList(), a.await(), r.await()?.first ?: emptyList(), f1.await(), a2.await(), db.await(), rf.await(), a3.await(), f2.await()) to
+                            (r.await()?.second to g.await()?.second)
                     }
                     if (myId != searchId) return
-                    after = res.second
+                    after = res.second.first
+                    cOffset = res.second.second ?: cOffset
                     val mixed = ArrayList<Wall>()
                     val lists = res.first
                     val maxLen = lists.maxOf { it.size }
@@ -637,7 +645,7 @@ if (source == 0 || source == 3) {
                     modifier = Modifier.fillMaxSize(),
                 )
                 Text(
-                    "${w.width}×${w.height}",
+                    when (w.mode) { 1 -> "Encaixada"; 2 -> "Logo gerada"; else -> "${w.width}×${w.height}" },
                     fontSize = 9.sp, color = Color.White,
                     modifier = Modifier
                         .align(Alignment.BottomStart)

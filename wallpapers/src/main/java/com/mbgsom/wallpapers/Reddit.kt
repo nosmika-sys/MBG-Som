@@ -39,6 +39,7 @@ object Reddit {
     /** Devolve os wallpapers e o marcador da próxima página (null = acabou). */
     suspend fun list(
         sub: String, sort: String, after: String?, only4k: Boolean, portraitOnly: Boolean, query: String = "",
+        fit: Boolean = false,
     ): Pair<List<Wall>, String?> = withContext(Dispatchers.IO) {
         val (kind, t) = sort.split(":").let { it[0] to it.getOrElse(1) { "" } }
         val sb = StringBuilder("https://www.reddit.com/r/").append(sub)
@@ -72,8 +73,12 @@ object Reddit {
             val src = img.optJSONObject("source") ?: continue
             val w = src.optInt("width")
             val h = src.optInt("height")
-            if (h < minH) continue
-            if (portraitOnly && h <= w) continue
+            if (fit) {
+                if (w <= h || w < 1920) continue
+            } else {
+                if (h < minH) continue
+                if (portraitOnly && h <= w) continue
+            }
             val res = img.optJSONArray("resolutions")
             var thumb = src.optString("url")
             if (res != null) {
@@ -90,6 +95,7 @@ object Reddit {
                 height = h,
                 fileSize = 0L,
                 favorites = d.optInt("score"),
+                mode = if (fit) 1 else 0,
             )
         }
         out to data.optString("after").takeIf { it.isNotBlank() && it != "null" }

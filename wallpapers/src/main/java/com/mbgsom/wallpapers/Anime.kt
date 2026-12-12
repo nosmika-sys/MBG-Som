@@ -8,7 +8,7 @@ import java.net.URLEncoder
 /** Qualidade mínima escolhida na galeria (altura mínima da imagem, em pixels). */
 object Quality {
     @Volatile var minH = 3840
-    val LEVELS = listOf(3840 to "4K", 3088 to "QHD+", 2316 to "Full HD+")
+    val LEVELS = listOf(3840 to "4K", 3088 to "QHD+", 2160 to "Full HD+")
 }
 
 /**

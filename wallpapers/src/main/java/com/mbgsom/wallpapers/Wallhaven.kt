@@ -16,6 +16,8 @@ class Wall(
     val height: Int,
     val fileSize: Long,
     val favorites: Int,
+    /** 0 normal; 1 imagem deitada encaixada inteira; 2 logo montada sobre fundo preto. */
+    val mode: Int = 0,
 )
 
 class WallPage(val items: List<Wall>, val page: Int, val lastPage: Int, val seed: String?)
@@ -67,8 +69,9 @@ object Wallhaven {
         color: String? = null,
         topRange: String = "1y",
         portraitOnly: Boolean = true,
+        fit: Boolean = false,
     ): WallPage = withContext(Dispatchers.IO) {
-        val atleast = "1080x" + Quality.minH
+        val atleast = if (fit) "1920x1080" else "1080x" + Quality.minH
         val sb = StringBuilder("https://wallhaven.cc/api/v1/search?purity=100")
         sb.append("&categories=").append(categories)
         sb.append("&sorting=").append(sorting)
@@ -90,8 +93,13 @@ object Wallhaven {
             val w = arr.getJSONObject(i)
             val dx = w.optInt("dimension_x")
             val dy = w.optInt("dimension_y")
-            if (portraitOnly && dy <= dx) continue // só imagens em pé
-            if (dy < Quality.minH) continue // altura suficiente para a tela do celular
+            if (fit) {
+                // deitada e larga o bastante para encaixar inteira na largura do celular
+                if (dx <= dy || dx < 1920) continue
+            } else {
+                if (portraitOnly && dy <= dx) continue // só imagens em pé
+                if (dy < Quality.minH) continue // altura suficiente para a tela do celular
+            }
             val thumbs = w.getJSONObject("thumbs")
             items += Wall(
                 id = w.getString("id"),
@@ -101,6 +109,7 @@ object Wallhaven {
                 height = dy,
                 fileSize = w.optLong("file_size"),
                 favorites = w.optInt("favorites"),
+                mode = if (fit) 1 else 0,
             )
         }
         val meta = o.optJSONObject("meta")
@@ -116,6 +125,14 @@ object Wallhaven {
     suspend fun download(wall: Wall, dest: File, progress: (Float) -> Unit) = withContext(Dispatchers.IO) {
         if (dest.exists() && dest.length() > 0) {
             progress(1f)
+            return@withContext
+        }
+        if (wall.mode != 0) {
+            // baixa o original e monta no formato do celular
+            val src = File(dest.path + ".src")
+            download(Wall(wall.id, wall.thumb, wall.full, wall.width, wall.height, wall.fileSize, 0), src, progress)
+            Compose.make(src, dest, wall.mode)
+            src.delete()
             return@withContext
         }
         dest.parentFile?.mkdirs()

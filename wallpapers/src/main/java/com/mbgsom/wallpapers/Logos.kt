@@ -50,5 +50,33 @@ object Logos {
     )
 
     /** Comunidades do Reddit onde aparecem wallpapers de logo para celular. */
-    const val SUBS = "Amoledbackgrounds+MinimalWallpaper+iphonewallpapers+MobileWallpaper+VerticalWallpapers+wallpaper"
+    const val SUBS = "Amoledbackgrounds+MinimalWallpaper+iphonewallpapers+MobileWallpaper+VerticalWallpapers+PhoneWallpapers+wallpaper+wallpapers+Animewallpaper"
+
+    /**
+     * Gerador: arquivos originais de logo (vetor) do Wikimedia Commons, que o app monta
+     * centralizados sobre fundo preto na resolução do celular.
+     */
+    suspend fun commons(name: String, offset: Int): Pair<List<Wall>, Int?> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val search = "$name logo filetype:drawing"
+        val url = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
+            "&generator=search&gsrnamespace=6&gsrlimit=40&gsroffset=$offset&gsrsearch=" +
+            java.net.URLEncoder.encode(search, "UTF-8") + "&prop=imageinfo&iiprop=url%7Cmime&iiurlwidth=1600"
+        val c = Wallhaven.open(url)
+        val txt = c.inputStream.bufferedReader().use { it.readText() }
+        c.disconnect()
+        val root = org.json.JSONObject(txt)
+        val pages = root.optJSONObject("query")?.optJSONArray("pages")
+        val out = ArrayList<Wall>()
+        if (pages != null) for (i in 0 until pages.length()) {
+            val pg = pages.getJSONObject(i)
+            val title = pg.optString("title").lowercase()
+            if (!title.contains("logo") && !title.contains("wordmark") && !title.contains("emblem")) continue
+            val info = pg.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+            val thumb = info.optString("thumburl")
+            if (thumb.isBlank()) continue
+            out += Wall("g_" + pg.optInt("pageid"), thumb, thumb, Compose.W, Compose.H, 0L, 0, mode = 2)
+        }
+        val next = root.optJSONObject("continue")?.optInt("gsroffset", -1)?.takeIf { it >= 0 }
+        out to next
+    }
 }

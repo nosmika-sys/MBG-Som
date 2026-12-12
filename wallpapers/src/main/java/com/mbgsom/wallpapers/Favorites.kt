@@ -14,7 +14,7 @@ object Favorites {
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             Wall(
                 o.optString("id"), o.optString("thumb"), o.optString("full"),
-                o.optInt("w"), o.optInt("h"), o.optLong("size"), 0,
+                o.optInt("w"), o.optInt("h"), o.optLong("size"), 0, o.optInt("mode"),
             )
         }
     }
@@ -29,7 +29,7 @@ object Favorites {
         val arr = JSONArray()
         list.forEach {
             arr.put(JSONObject().put("id", it.id).put("thumb", it.thumb).put("full", it.full)
-                .put("w", it.width).put("h", it.height).put("size", it.fileSize))
+                .put("w", it.width).put("h", it.height).put("size", it.fileSize).put("mode", it.mode))
         }
         p.edit().putString(KEY, arr.toString()).apply()
         return !had
