@@ -229,6 +229,9 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
     var range by remember { mutableStateOf("1y") }
     var portraitOnly by remember { mutableStateOf(false) }
     var source by remember { mutableIntStateOf(3) }   // sempre todas as fontes juntas
+    var quality by remember { mutableIntStateOf(Quality.LEVELS.indexOfFirst { it.first == Quality.minH }.coerceAtLeast(0)) }
+    var anime by remember { mutableStateOf(false) }
+    var atopic by remember { mutableStateOf(Anime.TOPICS[0]) }
     var sub by remember { mutableStateOf(Reddit.SUBS[0].first) }
     var rsort by remember { mutableStateOf("top:month") }
     var after by remember { mutableStateOf<String?>(null) }
@@ -262,7 +265,28 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
             while (added < 12 && tries < (if (source == 0) 4 else if (source == 3) 2 else 3) && page < lastPage) {
                 val items: List<Wall>
                 val qq = Search.translate(query)
-                if (source == 3) {
+                if (source == 3 && anime) {
+                    // modo anime: Wallhaven (categoria anime), Safebooru, Konachan e Reddit de anime
+                    val term = qq.ifBlank { atopic.query }
+                    val tag = if (qq.isNotBlank()) Anime.tagOf(qq) else atopic.tag
+                    val p = page
+                    val res = coroutineScope {
+                        val a = async { runCatching { Wallhaven.search(term, if (qq.isBlank() && atopic.tag.isEmpty()) "toplist" else "relevance", "010", only4k, p + 1, null, color, range, portraitOnly).items }.getOrDefault(emptyList()) }
+                        val s1 = async { runCatching { Anime.safebooru(tag, p, portraitOnly) }.getOrDefault(emptyList()) }
+                        val k = async { runCatching { Anime.konachan(tag, p, portraitOnly) }.getOrDefault(emptyList()) }
+                        val r = async { runCatching { Reddit.list(Anime.SUBS, "top:all", if (p == 0) null else after, only4k, portraitOnly, if (qq.isNotBlank()) qq else if (atopic.tag.isEmpty()) "" else atopic.query.removePrefix("anime ")) }.getOrNull() }
+                        listOf(a.await(), s1.await(), k.await(), r.await()?.first ?: emptyList()) to r.await()?.second
+                    }
+                    if (myId != searchId) return
+                    after = res.second
+                    val lists = res.first
+                    val mixed = ArrayList<Wall>()
+                    val maxLen = lists.maxOf { it.size }
+                    for (i in 0 until maxLen) for (l in lists) if (i < l.size) mixed += l[i]
+                    page += 1
+                    lastPage = if (mixed.isEmpty() && page > 2) page else page + 1
+                    items = mixed
+                } else if (source == 3) {
                     // todas as fontes ao mesmo tempo, intercaladas
                     val term = qq.ifBlank { topic }
                     val p = page
@@ -404,7 +428,23 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                         }
                     }
                 }
-                if (source == 0 || source == 3) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !anime, onClick = { anime = false; source = 3; newSearch() }, label = { Text("Tudo") })
+                    FilterChip(selected = anime, onClick = { anime = true; source = 3; newSearch() }, label = { Text("Anime") })
+                }
+                if (anime) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Anime.TOPICS.forEach { t ->
+                            FilterChip(selected = query.isBlank() && atopic == t, onClick = {
+                                query = ""
+                                atopic = t
+                                newSearch()
+                            }, label = { Text(t.label) })
+                        }
+                    }
+                    Text("Fontes de anime: Wallhaven, Safebooru, Konachan e Reddit · só conteúdo para todos os públicos", fontSize = 11.sp, color = Muted)
+                }
+                if (!anime && (source == 0 || source == 3)) {
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SORTS.forEach { s ->
@@ -479,8 +519,13 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = !portraitOnly, onClick = { portraitOnly = !portraitOnly; newSearch() },
                         label = { Text(if (portraitOnly) "Só em pé" else "Em pé + deitadas (cortadas)") })
-                    FilterChip(selected = only4k, onClick = { only4k = !only4k; newSearch() },
-                        label = { Text(if (only4k) "Somente 4K" else "QHD+ ou maior") })
+                    Quality.LEVELS.forEachIndexed { i, (h, l) ->
+                        FilterChip(selected = quality == i, onClick = {
+                            quality = i
+                            Quality.minH = h
+                            newSearch()
+                        }, label = { Text(l) })
+                    }
 if (source == 0 || source == 3) {
                     FilterChip(selected = general, onClick = { if (anime || people) { general = !general; newSearch() } }, label = { Text("Geral") })
                     FilterChip(selected = anime, onClick = { if (general || people) { anime = !anime; newSearch() } }, label = { Text("Anime") })
@@ -666,7 +711,7 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit, onSi
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 80.dp, end = 8.dp)
                 .background(if (showCut) Accent else Color(0x88000000), RoundedCornerShape(20.dp)),
         ) { Text(if (showCut) "Ver imagem" else "Ver recorte", color = Color.White) }
-        if (!wall.id.startsWith("r_") && !wall.id.startsWith("c_")) {
+        if (!wall.id.contains('_')) {
             TextButton(
                 onClick = onSimilar,
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 132.dp, end = 8.dp)

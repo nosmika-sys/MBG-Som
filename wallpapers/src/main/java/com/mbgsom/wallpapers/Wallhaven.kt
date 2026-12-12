@@ -68,7 +68,7 @@ object Wallhaven {
         topRange: String = "1y",
         portraitOnly: Boolean = true,
     ): WallPage = withContext(Dispatchers.IO) {
-        val atleast = if (only4k) "2160x3840" else "1440x3088"
+        val atleast = "1080x" + Quality.minH
         val sb = StringBuilder("https://wallhaven.cc/api/v1/search?purity=100")
         sb.append("&categories=").append(categories)
         sb.append("&sorting=").append(sorting)
@@ -91,7 +91,7 @@ object Wallhaven {
             val dx = w.optInt("dimension_x")
             val dy = w.optInt("dimension_y")
             if (portraitOnly && dy <= dx) continue // só imagens em pé
-            if (dy < (if (only4k) 3840 else 3088)) continue // altura suficiente para a tela do celular
+            if (dy < Quality.minH) continue // altura suficiente para a tela do celular
             val thumbs = w.getJSONObject("thumbs")
             items += Wall(
                 id = w.getString("id"),

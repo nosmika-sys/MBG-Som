@@ -51,7 +51,7 @@ object Commons {
 
         val root = JSONObject(txt)
         val pages = root.optJSONObject("query")?.optJSONArray("pages")
-        val minH = if (only4k) 3840 else 3088
+        val minH = Quality.minH
         val out = ArrayList<Wall>()
         if (pages != null) for (i in 0 until pages.length()) {
             val pg = pages.getJSONObject(i)

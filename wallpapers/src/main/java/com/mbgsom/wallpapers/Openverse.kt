@@ -16,7 +16,7 @@ object Openverse {
         val txt = c.inputStream.bufferedReader().use { it.readText() }
         c.disconnect()
         val arr = JSONObject(txt).optJSONArray("results") ?: return@withContext emptyList()
-        val minH = if (only4k) 3840 else 3088
+        val minH = Quality.minH
         val out = ArrayList<Wall>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
