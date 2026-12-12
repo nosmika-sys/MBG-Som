@@ -371,7 +371,6 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                     TextButton(onClick = onSettings) { Text("Ajustes", color = Accent) }
                 }
                 Spacer(Modifier.height(10.dp))
-                }
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
