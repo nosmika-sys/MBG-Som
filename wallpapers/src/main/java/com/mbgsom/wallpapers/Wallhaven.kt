@@ -122,7 +122,7 @@ object Wallhaven {
     }
 
     /** Baixa a imagem original. Usa arquivo temporário para nunca deixar imagem pela metade. */
-    suspend fun download(wall: Wall, dest: File, progress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun download(wall: Wall, dest: File, progress: (Float) -> Unit): Unit = withContext(Dispatchers.IO) {
         if (dest.exists() && dest.length() > 0) {
             progress(1f)
             return@withContext
