@@ -587,7 +587,7 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit, onSi
                     Depth.makeDepth(ctx, f) { stage = it }
                 }
                 scene = withContext(Dispatchers.Default) {
-                    Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), layersOn)
+                    Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), layersOn, depthAmt = Prefs.depthAmt(prefs))
                 }
                 if (scene == null) error = "Não foi possível abrir a imagem"
                 if (!layersOn) {
@@ -599,7 +599,7 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit, onSi
                     val ok = Depth.makeMask(ctx, f) { stage = "Profundidade pronta · " + it.lowercase() }
                     if (ok) {
                         scene = withContext(Dispatchers.Default) {
-                            Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), useLayers)
+                            Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), useLayers, depthAmt = Prefs.depthAmt(prefs))
                         }
                     }
                     stage = if (ok) "Profundidade em várias camadas + objeto separado (relógio passa atrás)"
@@ -701,7 +701,7 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit, onSi
                     if (f != null) scope.launch {
                         val (pw, ph) = dims
                         scene = withContext(Dispatchers.Default) {
-                            Photos.loadScene(f, pw, ph, Prefs.intensity(prefs), useLayers)
+                            Photos.loadScene(f, pw, ph, Prefs.intensity(prefs), useLayers, depthAmt = Prefs.depthAmt(prefs))
                         }
                     }
                 }) {
@@ -785,7 +785,7 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
     var layers by remember { mutableStateOf(Prefs.layers(prefs)) }
     var effect by remember { mutableIntStateOf(Prefs.effect(prefs)) }
     var zoomWake by remember { mutableStateOf(Prefs.zoomWake(prefs)) }
-    var blurBg by remember { mutableStateOf(Prefs.blurBg(prefs)) }
+    var depthAmt by remember { mutableFloatStateOf(Prefs.depthAmt(prefs)) }
 
     val current = remember { Updater.currentVersion(ctx) }
     var latest by remember { mutableStateOf<String?>(null) }
@@ -868,6 +868,16 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
                         }, label = { Text(l) })
                     }
                 }
+                Text("Intensidade da profundidade: " + when {
+                    depthAmt < 0.15f -> "mínima"
+                    depthAmt < 0.45f -> "suave"
+                    depthAmt < 0.75f -> "média"
+                    else -> "forte"
+                })
+                Slider(
+                    value = depthAmt, onValueChange = { depthAmt = it }, valueRange = 0f..1f,
+                    onValueChangeFinished = { prefs.edit().putFloat(Prefs.DEPTH_AMT, depthAmt).apply() },
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Zoom suave ao ligar a tela e desbloquear", modifier = Modifier.weight(1f))
                     Switch(checked = zoomWake, onCheckedChange = {

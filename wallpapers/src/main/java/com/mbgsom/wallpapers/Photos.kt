@@ -63,7 +63,7 @@ object Photos {
      * (estilo dos iPhones antigos) — nada é recortado, então não aparece sombra nem fantasma.
      * Com máscara: uma cópia só do objeto, com a mesma deformação, para o relógio passar atrás dele.
      */
-    fun loadScene(file: File, w: Int, h: Int, intensity: Float, layered: Boolean = true, blurBg: Boolean = false): Scene? {
+    fun loadScene(file: File, w: Int, h: Int, intensity: Float, layered: Boolean = true, blurBg: Boolean = false, depthAmt: Float = 0.3f): Scene? {
         if (!file.exists() || w <= 0 || h <= 0) return null
         val m = (0.06f * w * intensity).toInt().coerceAtLeast(2)
         val fw = w + 2 * m
@@ -117,7 +117,7 @@ object Photos {
                 val raw = FloatArray(px.size) { ((px[it] shr 8) and 0xFF) / 255f }
                 // suavização extra 3x3 (duas passadas)
                 var cur = raw
-                repeat(2) {
+                repeat(5) {
                     val nx = FloatArray(cur.size)
                     for (r in 0..rows) for (c in 0..cols) {
                         var sum = 0f
@@ -131,8 +131,9 @@ object Photos {
                     }
                     cur = nx
                 }
-                // longe vai levemente para o outro lado, perto acompanha a inclinação
-                grid = FloatArray(cur.size) { -0.35f + 1.35f * cur[it] }
+                // a imagem inteira se move junto; a profundidade só dá um toque (perto um pouco mais, longe um pouco menos)
+                val amt = depthAmt.coerceIn(0f, 1f) * 0.6f
+                grid = FloatArray(cur.size) { (0.7f + amt * (cur[it] - 0.5f)).coerceIn(0f, 1f) }
             }
         }
 

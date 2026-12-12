@@ -202,7 +202,7 @@ class ParallaxWallpaperService : WallpaperService() {
         override fun onSharedPreferenceChanged(p: SharedPreferences?, key: String?) {
             when {
                 key == Prefs.EFFECT -> { rot3d = Prefs.rot3d(prefs); requestFrame(); drawFrame() }
-                key == Prefs.PHOTO || key == Prefs.INTENSITY || key == Prefs.LAYERS || key == Prefs.BLUR_BG ||
+                key == Prefs.PHOTO || key == Prefs.INTENSITY || key == Prefs.LAYERS || key == Prefs.BLUR_BG || key == Prefs.DEPTH_AMT ||
                     key == Prefs.LOCK_VER || key == Prefs.LOCK_MODE -> rebuild()
                 key == Prefs.RECENTER -> tilt.recenter = Prefs.recenter(prefs)
                 key == Prefs.SCROLL -> requestFrame()
@@ -228,9 +228,9 @@ class ParallaxWallpaperService : WallpaperService() {
             val lockFile = Photos.lockSource(ctx)
             loader.execute {
                 fun load(f: java.io.File): Scene? = try {
-                    Photos.loadScene(f, w, h, intensity, layers, blur)
+                    Photos.loadScene(f, w, h, intensity, layers, blur, depthAmt = Prefs.depthAmt(prefs))
                 } catch (e: OutOfMemoryError) {
-                    try { Photos.loadScene(f, w / 2, h / 2, intensity, false) } catch (e2: Throwable) { null }
+                    try { Photos.loadScene(f, w / 2, h / 2, intensity, false, depthAmt = Prefs.depthAmt(prefs)) } catch (e2: Throwable) { null }
                 } catch (e: Throwable) {
                     null
                 }

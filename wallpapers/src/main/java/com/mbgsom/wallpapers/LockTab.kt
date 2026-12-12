@@ -144,7 +144,7 @@ fun LockTab(tilt: TiltSensor) {
         hasImage = f.exists()
         withContext(Dispatchers.Default) {
             colors = WallColors.from(f)
-            scene = runCatching { Photos.loadScene(f, pw, ph, Prefs.intensity(prefs), Prefs.layers(prefs), Prefs.blurBg(prefs)) }.getOrNull()
+            scene = runCatching { Photos.loadScene(f, pw, ph, Prefs.intensity(prefs), Prefs.layers(prefs), Prefs.blurBg(prefs), depthAmt = Prefs.depthAmt(prefs)) }.getOrNull()
         }
     }
     var fx by remember { mutableFloatStateOf(0f) }

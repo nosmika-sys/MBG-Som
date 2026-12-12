@@ -141,7 +141,7 @@ private fun LockScreen(tilt: TiltSensor, onUnlock: () -> Unit) {
         val f = Photos.lockSource(ctx)
         withContext(Dispatchers.Default) {
             colors = WallColors.from(f)
-            scene = runCatching { Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), Prefs.layers(prefs), Prefs.blurBg(prefs)) }.getOrNull()
+            scene = runCatching { Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), Prefs.layers(prefs), Prefs.blurBg(prefs), depthAmt = Prefs.depthAmt(prefs)) }.getOrNull()
         }
     }
     var battery by remember { mutableStateOf(LockActivity.battery(ctx)) }
