@@ -30,6 +30,13 @@ object Saliency {
 
     private val sessions = HashMap<String, OrtSession>()
 
+    /** Fecha os modelos carregados (libera centenas de MB para o wallpaper não ser fechado pelo Android). */
+    @Synchronized
+    fun release() {
+        sessions.values.forEach { runCatching { it.close() } }
+        sessions.clear()
+    }
+
     fun available(ctx: Context, m: Model): Boolean =
         runCatching { ctx.assets.open(m.asset).close(); true }.getOrDefault(false)
 

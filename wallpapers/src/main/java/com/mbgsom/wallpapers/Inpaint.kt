@@ -18,6 +18,12 @@ object Inpaint {
     const val SIZE = 512
     private var session: OrtSession? = null
 
+    @Synchronized
+    fun release() {
+        runCatching { session?.close() }
+        session = null
+    }
+
     fun available(ctx: Context) = runCatching { ctx.assets.open(ASSET).close(); true }.getOrDefault(false)
 
     @Synchronized

@@ -60,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -265,7 +266,11 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
             while (added < 12 && tries < (if (source == 0) 4 else if (source == 3) 2 else 3) && page < lastPage) {
                 val items: List<Wall>
                 val qq = Search.translate(query)
-                if (source == 3 && animeMode) {
+                if (source == 4) {
+                    page = 1
+                    lastPage = 1
+                    items = Favorites.all(prefs)
+                } else if (source == 3 && animeMode) {
                     // modo anime: Wallhaven (categoria anime), Safebooru, Konachan e Reddit de anime
                     val term = qq.ifBlank { atopic.query }
                     val tag = if (qq.isNotBlank()) Anime.tagOf(qq) else atopic.tag
@@ -274,8 +279,10 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                         val a = async { runCatching { Wallhaven.search(term, if (qq.isBlank() && atopic.tag.isEmpty()) "toplist" else "relevance", "010", only4k, p + 1, null, color, range, portraitOnly).items }.getOrDefault(emptyList()) }
                         val s1 = async { runCatching { Anime.safebooru(tag, p, portraitOnly) }.getOrDefault(emptyList()) }
                         val k = async { runCatching { Anime.konachan(tag, p, portraitOnly) }.getOrDefault(emptyList()) }
+                        val db = async { runCatching { Anime.danbooru(tag, p, portraitOnly) }.getOrDefault(emptyList()) }
+                        val a2 = async { runCatching { Wallhaven.search(term, "favorites", "010", only4k, p + 1, null, color, range, portraitOnly).items }.getOrDefault(emptyList()) }
                         val r = async { runCatching { Reddit.list(Anime.SUBS, "top:all", if (p == 0) null else after, only4k, portraitOnly, if (qq.isNotBlank()) qq else if (atopic.tag.isEmpty()) "" else atopic.query.removePrefix("anime ")) }.getOrNull() }
-                        listOf(a.await(), s1.await(), k.await(), r.await()?.first ?: emptyList()) to r.await()?.second
+                        listOf(a.await(), db.await(), s1.await(), k.await(), a2.await(), r.await()?.first ?: emptyList()) to r.await()?.second
                     }
                     if (myId != searchId) return
                     after = res.second
@@ -429,8 +436,9 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                     }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !animeMode, onClick = { animeMode = false; source = 3; newSearch() }, label = { Text("Tudo") })
-                    FilterChip(selected = animeMode, onClick = { animeMode = true; source = 3; newSearch() }, label = { Text("Anime") })
+                    FilterChip(selected = !animeMode && source != 4, onClick = { animeMode = false; source = 3; newSearch() }, label = { Text("Tudo") })
+                    FilterChip(selected = animeMode && source != 4, onClick = { animeMode = true; source = 3; newSearch() }, label = { Text("Anime") })
+                    FilterChip(selected = source == 4, onClick = { source = 4; newSearch() }, label = { Text("♥ Favoritos") })
                 }
                 if (animeMode) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -442,7 +450,7 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                             }, label = { Text(t.label) })
                         }
                     }
-                    Text("Fontes de anime: Wallhaven, Safebooru, Konachan e Reddit · só conteúdo para todos os públicos", fontSize = 11.sp, color = Muted)
+                    Text("Fontes de anime: Wallhaven, Danbooru, Safebooru, Konachan e Reddit · só conteúdo para todos os públicos", fontSize = 11.sp, color = Muted)
                 }
                 if (!animeMode && (source == 0 || source == 3)) {
                 Spacer(Modifier.height(8.dp))
@@ -571,7 +579,8 @@ if (source == 0 || source == 3) {
                         Text(e, color = Muted)
                         TextButton(onClick = { scope.launch { loadMore(reset = walls.isEmpty()) } }) { Text("Tentar de novo") }
                     }
-                    walls.isEmpty() -> Text("Nada encontrado. Tente outra busca ou desligue \"Somente 4K\".", color = Muted)
+                    walls.isEmpty() && source == 4 -> Text("Nenhum favorito ainda. Toque em ♥ na prévia de um wallpaper.", color = Muted)
+                    walls.isEmpty() -> Text("Nada encontrado. Tente outra busca ou escolha QHD+ / Full HD+.", color = Muted)
                     page >= lastPage -> Text("Fim dos resultados", color = Muted)
                 }
             }
@@ -622,6 +631,15 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit, onSi
         val wPx = constraints.maxWidth
         val hPx = constraints.maxHeight
 
+        DisposableEffect(wall.id) {
+            onDispose {
+                // libera a memória dos modelos de IA quando sai da prévia
+                AppScope.launch(Dispatchers.Default) {
+                    Saliency.release()
+                    Inpaint.release()
+                }
+            }
+        }
         LaunchedEffect(wall.id) {
             try {
                 val f = File(Photos.previewDir(ctx), "${wall.id}.img")
@@ -705,6 +723,12 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit, onSi
             modifier = Modifier.align(Alignment.TopStart).padding(top = 28.dp, start = 8.dp)
                 .background(Color(0x88000000), RoundedCornerShape(20.dp)),
         ) { Text("‹ Voltar", color = Color.White) }
+        var fav by remember(wall.id) { mutableStateOf(Favorites.isFav(prefs, wall.id)) }
+        TextButton(
+            onClick = { fav = Favorites.toggle(prefs, wall) },
+            modifier = Modifier.align(Alignment.TopStart).padding(top = 80.dp, start = 8.dp)
+                .background(if (fav) Accent else Color(0x88000000), RoundedCornerShape(20.dp)),
+        ) { Text(if (fav) "♥ Salvo" else "♡ Favoritar", color = Color.White) }
         TextButton(
             onClick = { demoStart = System.currentTimeMillis() },
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 8.dp)

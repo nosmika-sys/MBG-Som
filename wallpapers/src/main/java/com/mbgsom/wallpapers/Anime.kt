@@ -46,6 +46,35 @@ object Anime {
         AnimeTopic("Pokémon", "pokemon", "pokemon"),
         AnimeTopic("Solo Leveling", "solo leveling", "solo_leveling"),
         AnimeTopic("Blue Lock", "blue lock", "blue_lock"),
+        AnimeTopic("Makoto Shinkai", "makoto shinkai", "makoto_shinkai"),
+        AnimeTopic("Weathering With You", "tenki no ko", "tenki_no_ko"),
+        AnimeTopic("Suzume", "suzume no tojimari", "suzume_no_tojimari"),
+        AnimeTopic("Violet Evergarden", "violet evergarden", "violet_evergarden"),
+        AnimeTopic("Oshi no Ko", "oshi no ko", "oshi_no_ko"),
+        AnimeTopic("Bocchi the Rock", "bocchi the rock", "bocchi_the_rock!"),
+        AnimeTopic("Re:Zero", "re zero", "re:zero_kara_hajimeru_isekai_seikatsu"),
+        AnimeTopic("Sword Art Online", "sword art online", "sword_art_online"),
+        AnimeTopic("Cyberpunk Edgerunners", "cyberpunk edgerunners", "cyberpunk_edgerunners"),
+        AnimeTopic("My Hero Academia", "boku no hero academia", "boku_no_hero_academia"),
+        AnimeTopic("Death Note", "death note", "death_note"),
+        AnimeTopic("Fullmetal Alchemist", "fullmetal alchemist", "fullmetal_alchemist"),
+        AnimeTopic("Haikyuu", "haikyuu", "haikyuu!!"),
+        AnimeTopic("One Punch Man", "one punch man", "one-punch_man"),
+        AnimeTopic("Mob Psycho 100", "mob psycho 100", "mob_psycho_100"),
+        AnimeTopic("Vinland Saga", "vinland saga", "vinland_saga"),
+        AnimeTopic("Dandadan", "dandadan", "dandadan"),
+        AnimeTopic("Kaiju No. 8", "kaiju no 8", "kaijuu_8-gou"),
+        AnimeTopic("Honkai Star Rail", "honkai star rail", "honkai:_star_rail"),
+        AnimeTopic("Blue Archive", "blue archive", "blue_archive"),
+        AnimeTopic("Arknights", "arknights", "arknights"),
+        AnimeTopic("Ghost in the Shell", "ghost in the shell", "ghost_in_the_shell"),
+        AnimeTopic("Akira", "akira", "akira_(manga)"),
+        AnimeTopic("Cowboy Bebop", "cowboy bebop", "cowboy_bebop"),
+        AnimeTopic("Steins;Gate", "steins gate", "steins;gate"),
+        AnimeTopic("Hatsune Miku", "hatsune miku", "hatsune_miku"),
+        AnimeTopic("Lofi / chill", "anime lofi", "headphones"),
+        AnimeTopic("Pixel art", "anime pixel art", "pixel_art"),
+        AnimeTopic("Mecha", "anime mecha", "mecha"),
     )
 
     /** Comunidades do Reddit de wallpapers e cenários de anime. */
@@ -84,6 +113,34 @@ object Anime {
                 "https://safebooru.org/thumbnails/$dir/thumbnail_${img.substringBeforeLast('.')}.jpg"
             }
             out += Wall("s_" + o.optString("id"), thumb, full, w, h, 0L, o.optInt("score"))
+        }
+        out
+    }
+
+    /**
+     * Danbooru: o maior acervo de arte de anime. Só posts com classificação "geral" (g).
+     * Visitante pode usar 2 tags por busca: rating:g + o tema.
+     */
+    suspend fun danbooru(tag: String, page: Int, portraitOnly: Boolean): List<Wall> = withContext(Dispatchers.IO) {
+        val tags = if (tag.isBlank()) "rating:g order:rank" else "rating:g $tag"
+        val url = "https://danbooru.donmai.us/posts.json?limit=100&page=${page + 1}&tags=" + URLEncoder.encode(tags, "UTF-8")
+        val txt = get(url).trim()
+        if (!txt.startsWith("[")) return@withContext emptyList()
+        val arr = JSONArray(txt)
+        val out = ArrayList<Wall>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            if (o.optString("rating") != "g") continue
+            val ext = o.optString("file_ext")
+            if (ext != "jpg" && ext != "jpeg" && ext != "png" && ext != "webp") continue
+            val w = o.optInt("image_width")
+            val h = o.optInt("image_height")
+            if (h < Quality.minH) continue
+            if (portraitOnly && h <= w) continue
+            val full = o.optString("file_url")
+            if (full.isBlank()) continue
+            val thumb = o.optString("preview_file_url").ifBlank { o.optString("large_file_url") }
+            out += Wall("d_" + o.optInt("id"), thumb, full, w, h, o.optLong("file_size"), o.optInt("score"))
         }
         out
     }

@@ -59,8 +59,13 @@ object Photos {
     }
 
     /** Apaga as prévias antigas, mantendo só a indicada. */
-    fun cleanPreviews(ctx: Context, keep: File?) {
-        previewDir(ctx).listFiles()?.forEach { if (keep == null || !it.name.startsWith(keep.name)) it.delete() }
+    /** Mantém as últimas imagens abertas (com camadas já prontas) para reabrir na hora. */
+    fun cleanPreviews(ctx: Context, keep: File?, max: Int = 15) {
+        val files = previewDir(ctx).listFiles() ?: return
+        keep?.let { if (it.exists()) it.setLastModified(System.currentTimeMillis()) }
+        val images = files.filter { it.name.endsWith(".img") }.sortedByDescending { it.lastModified() }
+        val old = images.drop(max).map { it.name }.toSet()
+        files.forEach { f -> if (old.any { f.name.startsWith(it) } || f.name.endsWith(".part")) f.delete() }
     }
 
     /**

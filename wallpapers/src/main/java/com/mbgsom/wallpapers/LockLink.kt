@@ -64,6 +64,8 @@ object LockLink {
             onLockChanged(ctx)
         } finally {
             dir.listFiles()?.forEach { it.delete() }
+            Saliency.release()
+            Inpaint.release()
         }
     }
 
