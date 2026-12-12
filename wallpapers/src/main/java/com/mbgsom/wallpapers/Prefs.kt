@@ -18,6 +18,9 @@ object Prefs {
     const val LAYERS = "layers"
     const val WALL_CLOCK = "wall_clock2"   // relógio MBG desenhado no wallpaper do bloqueio da Samsung
     const val FP_Y = "fp_y"               // altura do sensor de digital (fração da tela)
+    const val EFFECT = "effect"           // 0 suave (deslizar), 1 3D (perspectiva)
+    const val ZOOM_WAKE = "zoom_wake"
+    const val BLUR_BG = "blur_bg"
     const val LOCK_TYPE = "lock_type"     // 0 bloqueio da Samsung com wallpaper MBG, 1 tela MBG por cima
 
     fun of(ctx: Context): SharedPreferences =
@@ -32,6 +35,11 @@ object Prefs {
     fun unlock(p: SharedPreferences): Int = p.getInt(UNLOCK, 3)
     fun fpY(p: SharedPreferences): Float = p.getFloat(FP_Y, 0.835f)
     fun layers(p: SharedPreferences): Boolean = p.getBoolean(LAYERS, true)
+    fun effect(p: SharedPreferences): Int = p.getInt(EFFECT, 1)
+    fun zoomWake(p: SharedPreferences): Boolean = p.getBoolean(ZOOM_WAKE, true)
+    fun blurBg(p: SharedPreferences): Boolean = p.getBoolean(BLUR_BG, false)
+    /** Graus máximos de inclinação 3D (0 = desligado). */
+    fun rot3d(p: SharedPreferences): Float = if (effect(p) == 1) 6f else 0f
     fun wallClock(p: SharedPreferences): Boolean = p.getBoolean(WALL_CLOCK, false)
     fun lockType(p: SharedPreferences): Int = p.getInt(LOCK_TYPE, if (p.getBoolean(LOCK_ON, false)) 1 else 0)
     fun homeId(p: SharedPreferences): String? = p.getString(HOME_ID, null)

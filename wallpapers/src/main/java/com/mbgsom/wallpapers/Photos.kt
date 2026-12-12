@@ -58,7 +58,7 @@ object Photos {
      * Carrega a foto já cortada e redimensionada para w x h + sobra do movimento.
      * Se existir máscara de camadas, separa em fundo (mexe pouco) e objeto (mexe muito).
      */
-    fun loadScene(file: File, w: Int, h: Int, intensity: Float, layered: Boolean = true): Scene? {
+    fun loadScene(file: File, w: Int, h: Int, intensity: Float, layered: Boolean = true, blurBg: Boolean = false): Scene? {
         if (!file.exists() || w <= 0 || h <= 0) return null
         val m = (0.08f * w * intensity).toInt().coerceAtLeast(2)
         val fw = w + 2 * m
@@ -151,7 +151,29 @@ object Photos {
             if (up !== levels[i + 1]) up.recycle()
             levels[i + 1].recycle()
         }
-        val filled = levels[0]
+        var filled = levels[0]
+        if (blurBg) {
+            // desfoque suave do fundo (como o modo retrato): desce e sobe em etapas
+            val steps = ArrayList<Bitmap>()
+            var b = filled
+            repeat(3) {
+                val nb = Bitmap.createScaledBitmap(b, maxOf(1, b.width / 2), maxOf(1, b.height / 2), true)
+                steps += nb
+                b = nb
+            }
+            for (k in steps.size - 1 downTo 0) {
+                val target = if (k == 0) filled else steps[k - 1]
+                val upb = Bitmap.createScaledBitmap(steps[k], target.width, target.height, true)
+                if (k == 0) {
+                    filled.recycle()
+                    filled = upb.copy(Bitmap.Config.ARGB_8888, false).also { if (it !== upb) upb.recycle() }
+                } else {
+                    steps[k - 1].recycle()
+                    steps[k - 1] = upb
+                }
+                steps[k].recycle()
+            }
+        }
 
         // fundo vai para o lado oposto do objeto: dá a sensação de girar em volta dele
         return Scene(listOf(Layer(filled, -0.35f, depthTop = -0.5f, depthBottom = -0.2f), Layer(fg, 0.55f)), w, h, m)

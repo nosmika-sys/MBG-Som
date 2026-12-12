@@ -144,19 +144,21 @@ fun LockTab(tilt: TiltSensor) {
         hasImage = f.exists()
         withContext(Dispatchers.Default) {
             colors = WallColors.from(f)
-            scene = runCatching { Photos.loadScene(f, pw, ph, Prefs.intensity(prefs), Prefs.layers(prefs)) }.getOrNull()
+            scene = runCatching { Photos.loadScene(f, pw, ph, Prefs.intensity(prefs), Prefs.layers(prefs), Prefs.blurBg(prefs)) }.getOrNull()
         }
     }
     var fx by remember { mutableFloatStateOf(0f) }
     var fy by remember { mutableFloatStateOf(0f) }
     var demoStart by remember { mutableLongStateOf(0L) }
+    val spring = remember { Spring2D() }
     var fpY by remember { mutableFloatStateOf(Prefs.fpY(prefs)) }
     LaunchedEffect(Unit) {
         while (true) {
-            withFrameNanos { }
+            val now = withFrameNanos { it }
             val (tx, ty) = demoTarget(demoStart) ?: (tilt.x to tilt.y)
-            fx += (tx - fx) * 0.16f
-            fy += (ty - fy) * 0.16f
+            spring.step(tx, ty, now)
+            fx = spring.x
+            fy = spring.y
         }
     }
     // o wallpaper MBG está mesmo no bloqueio da Samsung? (Android 14+)
@@ -196,6 +198,7 @@ fun LockTab(tilt: TiltSensor) {
             hint = when (unlockMode) { 3 -> "Encoste na digital para desbloquear"; 1 -> "Toque duas vezes para desbloquear"; 2 -> "Toque para desbloquear"; else -> "Arraste para cima para desbloquear" },
             fingerprintY = if (lockType == 1 && unlockMode == 3) fpY else null,
             showClock = lockType == 1 || wallClock,
+            rot3d = Prefs.rot3d(prefs),
             modifier = Modifier
                 .width(previewWidth)
                 .aspectRatio(aspect)

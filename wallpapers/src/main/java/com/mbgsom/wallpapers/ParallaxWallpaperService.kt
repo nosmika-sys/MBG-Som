@@ -52,8 +52,11 @@ class ParallaxWallpaperService : WallpaperService() {
         private var visible = false
         private var frameRequested = false
 
-        private var sx = 0f
-        private var sy = 0f
+        private val spring = Spring2D()
+        private val sx get() = spring.x
+        private val sy get() = spring.y
+        private var zoomStart = 0L
+        private var rot3d = Prefs.rot3d(prefs)
         private var scrollTarget = 0f
         private var scrollNow = 0f
 
@@ -73,8 +76,8 @@ class ParallaxWallpaperService : WallpaperService() {
             override fun onReceive(c: Context?, i: Intent?) {
                 when (i?.action) {
                     Intent.ACTION_SCREEN_OFF -> setLocked(true, animate = false)
-                    Intent.ACTION_SCREEN_ON -> setLocked(isLockedNow(), animate = false)
-                    Intent.ACTION_USER_PRESENT -> setLocked(false, animate = true)
+                    Intent.ACTION_SCREEN_ON -> { startZoom(); setLocked(isLockedNow(), animate = false) }
+                    Intent.ACTION_USER_PRESENT -> { startZoom(); setLocked(false, animate = true) }
                 }
             }
         }
@@ -124,6 +127,12 @@ class ParallaxWallpaperService : WallpaperService() {
             if (l !== h) l?.recycle()
         }
 
+        private fun startZoom() {
+            if (!Prefs.zoomWake(prefs)) return
+            zoomStart = SystemClock.uptimeMillis()
+            requestFrame()
+        }
+
         private fun isLockedNow(): Boolean = km?.isKeyguardLocked == true
 
         private fun setLocked(v: Boolean, animate: Boolean) {
@@ -169,6 +178,7 @@ class ParallaxWallpaperService : WallpaperService() {
         override fun onVisibilityChanged(v: Boolean) {
             visible = v
             if (v) {
+                spring.reset()
                 setLocked(isLockedNow(), animate = false)
                 tilt.start()
                 requestFrame()
@@ -191,7 +201,8 @@ class ParallaxWallpaperService : WallpaperService() {
 
         override fun onSharedPreferenceChanged(p: SharedPreferences?, key: String?) {
             when {
-                key == Prefs.PHOTO || key == Prefs.INTENSITY || key == Prefs.LAYERS ||
+                key == Prefs.EFFECT -> { rot3d = Prefs.rot3d(prefs); requestFrame(); drawFrame() }
+                key == Prefs.PHOTO || key == Prefs.INTENSITY || key == Prefs.LAYERS || key == Prefs.BLUR_BG ||
                     key == Prefs.LOCK_VER || key == Prefs.LOCK_MODE -> rebuild()
                 key == Prefs.RECENTER -> tilt.recenter = Prefs.recenter(prefs)
                 key == Prefs.SCROLL -> requestFrame()
@@ -212,11 +223,12 @@ class ParallaxWallpaperService : WallpaperService() {
             val h = surfaceH
             val intensity = Prefs.intensity(prefs)
             val layers = Prefs.layers(prefs)
+            val blur = Prefs.blurBg(prefs)
             val homeFile = Photos.currentFile(ctx)
             val lockFile = Photos.lockSource(ctx)
             loader.execute {
                 fun load(f: java.io.File): Scene? = try {
-                    Photos.loadScene(f, w, h, intensity, layers)
+                    Photos.loadScene(f, w, h, intensity, layers, blur)
                 } catch (e: OutOfMemoryError) {
                     try { Photos.loadScene(f, w / 2, h / 2, intensity, false) } catch (e2: Throwable) { null }
                 } catch (e: Throwable) {
@@ -242,7 +254,7 @@ class ParallaxWallpaperService : WallpaperService() {
 
         private fun onTilt() {
             if (!visible) return
-            if (abs(tilt.x - sx) > 0.002f || abs(tilt.y - sy) > 0.002f) requestFrame()
+            if (abs(tilt.x - sx) > 0.001f || abs(tilt.y - sy) > 0.001f) requestFrame()
         }
 
         private fun requestFrame() {
@@ -264,13 +276,14 @@ class ParallaxWallpaperService : WallpaperService() {
         override fun doFrame(frameTimeNanos: Long) {
             frameRequested = false
             if (!visible) return
-            sx += (tilt.x - sx) * 0.16f
-            sy += (tilt.y - sy) * 0.16f
+            val springing = spring.step(tilt.x, tilt.y, frameTimeNanos)
             scrollNow += (scrollTarget - scrollNow) * 0.2f
             drawFrame()
-            val fading = fadeStart != 0L && SystemClock.uptimeMillis() - fadeStart < fadeMs
-            val moving = abs(tilt.x - sx) > 0.001f || abs(tilt.y - sy) > 0.001f ||
-                abs(scrollTarget - scrollNow) > 0.001f || fading
+            val now = SystemClock.uptimeMillis()
+            val fading = fadeStart != 0L && now - fadeStart < fadeMs
+            val zooming = zoomStart != 0L && now - zoomStart < 700L
+            if (!zooming) zoomStart = 0L
+            val moving = springing || abs(scrollTarget - scrollNow) > 0.001f || fading || zooming
             if (moving) requestFrame()
         }
 
@@ -284,9 +297,10 @@ class ParallaxWallpaperService : WallpaperService() {
                 canvas.drawColor(Color.BLACK)
             } else {
                 val split = withClock && style.behind && scene.layerCount > 1
-                scene.draw(canvas, fx, sy, surfaceW, surfaceH, to = if (split) 1 else scene.layerCount)
+                val z = wakeZoom(zoomStart, SystemClock.uptimeMillis())
+                scene.draw(canvas, fx, sy, surfaceW, surfaceH, to = if (split) 1 else scene.layerCount, rot3d = rot3d, zoom = z)
                 if (withClock) clock.draw(canvas, style, lockColors, surfaceW, surfaceH, sx, sy)
-                if (split) scene.draw(canvas, fx, sy, surfaceW, surfaceH, from = 1, clear = false)
+                if (split) scene.draw(canvas, fx, sy, surfaceW, surfaceH, from = 1, clear = false, rot3d = rot3d, zoom = z)
             }
             if (alpha < 255) canvas.restore()
         }

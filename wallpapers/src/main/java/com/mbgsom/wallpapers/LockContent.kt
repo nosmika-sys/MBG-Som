@@ -53,6 +53,7 @@ fun LockContent(
     hint: String = "Arraste para cima para desbloquear",
     fingerprintY: Float? = null,
     showClock: Boolean = true,
+    rot3d: Float = 0f,
 ) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(style.seconds) {
@@ -109,7 +110,7 @@ fun LockContent(
         Canvas(Modifier.fillMaxSize()) {
             val s = scene
             if (s != null) drawIntoCanvas {
-                s.draw(it.nativeCanvas, fx, fy, size.width.toInt(), size.height.toInt(), to = if (split) 1 else s.layerCount)
+                s.draw(it.nativeCanvas, fx, fy, size.width.toInt(), size.height.toInt(), to = if (split) 1 else s.layerCount, rot3d = rot3d)
             }
         }
 
@@ -139,7 +140,7 @@ fun LockContent(
             Canvas(Modifier.fillMaxSize()) {
                 val s = scene
                 if (s != null) drawIntoCanvas {
-                    s.draw(it.nativeCanvas, fx, fy, size.width.toInt(), size.height.toInt(), from = 1, clear = false)
+                    s.draw(it.nativeCanvas, fx, fy, size.width.toInt(), size.height.toInt(), from = 1, clear = false, rot3d = rot3d)
                 }
             }
         }

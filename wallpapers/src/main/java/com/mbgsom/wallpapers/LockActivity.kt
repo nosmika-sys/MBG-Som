@@ -141,7 +141,7 @@ private fun LockScreen(tilt: TiltSensor, onUnlock: () -> Unit) {
         val f = Photos.lockSource(ctx)
         withContext(Dispatchers.Default) {
             colors = WallColors.from(f)
-            scene = runCatching { Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs)) }.getOrNull()
+            scene = runCatching { Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), Prefs.layers(prefs), Prefs.blurBg(prefs)) }.getOrNull()
         }
     }
     var battery by remember { mutableStateOf(LockActivity.battery(ctx)) }
@@ -152,13 +152,16 @@ private fun LockScreen(tilt: TiltSensor, onUnlock: () -> Unit) {
         }
     }
 
+    val spring = remember { Spring2D() }
+    val rot3d = remember { Prefs.rot3d(prefs) }
     var fx by remember { mutableFloatStateOf(0f) }
     var fy by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         while (true) {
-            withFrameNanos { }
-            fx += (tilt.x - fx) * 0.16f
-            fy += (tilt.y - fy) * 0.16f
+            val now = withFrameNanos { it }
+            spring.step(tilt.x, tilt.y, now)
+            fx = spring.x
+            fy = spring.y
         }
     }
 
@@ -201,6 +204,7 @@ private fun LockScreen(tilt: TiltSensor, onUnlock: () -> Unit) {
         scale = 1f,
         battery = battery,
         hint = hint,
+        rot3d = rot3d,
         fingerprintY = if (unlockMode == 3) fpY else null,
         modifier = Modifier
             .fillMaxSize()

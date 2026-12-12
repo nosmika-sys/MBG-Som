@@ -491,16 +491,18 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
     var fx by remember { mutableFloatStateOf(0f) }
     var fy by remember { mutableFloatStateOf(0f) }
     var demoStart by remember { mutableLongStateOf(0L) }
+    val spring = remember { Spring2D() }
     var showCut by remember { mutableStateOf(false) }
     var useLayers by remember(wall.id) { mutableStateOf(true) }
     var hasMask by remember(wall.id) { mutableStateOf(false) }
     var dims by remember { mutableStateOf(0 to 0) }
     LaunchedEffect(Unit) {
         while (true) {
-            withFrameNanos { }
+            val now = withFrameNanos { it }
             val (tx, ty) = demoTarget(demoStart) ?: (tilt.x to tilt.y)
-            fx += (tx - fx) * 0.16f
-            fy += (ty - fy) * 0.16f
+            spring.step(tx, ty, now)
+            fx = spring.x
+            fy = spring.y
         }
     }
 
@@ -530,7 +532,7 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
                 file = f
                 dims = wPx to hPx
                 scene = withContext(Dispatchers.Default) {
-                    Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), Prefs.layers(prefs))
+                    Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), Prefs.layers(prefs), Prefs.blurBg(prefs))
                 }
                 if (scene == null) error = "Não foi possível abrir a imagem"
             } catch (e: Exception) {
@@ -550,13 +552,14 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
                 drawIntoCanvas {
                     val w = size.width.toInt()
                     val h = size.height.toInt()
+                    val r3 = Prefs.rot3d(prefs)
                     if (showCut && s.layerCount > 1) {
                         // fundo escurecido + objeto separado aceso
-                        s.draw(it.nativeCanvas, fx, fy, w, h, to = 1)
+                        s.draw(it.nativeCanvas, fx, fy, w, h, to = 1, rot3d = r3)
                         it.nativeCanvas.drawColor(0xC8000000.toInt())
-                        s.draw(it.nativeCanvas, fx, fy, w, h, from = 1, clear = false)
+                        s.draw(it.nativeCanvas, fx, fy, w, h, from = 1, clear = false, rot3d = r3)
                     } else {
-                        s.draw(it.nativeCanvas, fx, fy, w, h)
+                        s.draw(it.nativeCanvas, fx, fy, w, h, rot3d = r3)
                     }
                 }
             }
@@ -621,7 +624,7 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
                     if (f != null) scope.launch {
                         val (pw, ph) = dims
                         scene = withContext(Dispatchers.Default) {
-                            Photos.loadScene(f, pw, ph, Prefs.intensity(prefs), useLayers)
+                            Photos.loadScene(f, pw, ph, Prefs.intensity(prefs), useLayers, Prefs.blurBg(prefs))
                         }
                     }
                 }) {
@@ -692,6 +695,7 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
     val ctx = LocalContext.current
@@ -702,6 +706,9 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
     var recenter by remember { mutableFloatStateOf(Prefs.recenter(prefs)) }
     var scroll by remember { mutableStateOf(Prefs.scroll(prefs)) }
     var layers by remember { mutableStateOf(Prefs.layers(prefs)) }
+    var effect by remember { mutableIntStateOf(Prefs.effect(prefs)) }
+    var zoomWake by remember { mutableStateOf(Prefs.zoomWake(prefs)) }
+    var blurBg by remember { mutableStateOf(Prefs.blurBg(prefs)) }
 
     val current = remember { Updater.currentVersion(ctx) }
     var latest by remember { mutableStateOf<String?>(null) }
@@ -770,6 +777,33 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
                                     .apply()
                             }
                         }
+                    })
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Estilo do efeito")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Deslizar", "3D (perspectiva)").forEachIndexed { i, l ->
+                        FilterChip(selected = effect == i, onClick = {
+                            effect = i
+                            prefs.edit().putInt(Prefs.EFFECT, i).apply()
+                        }, label = { Text(l) })
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Zoom suave ao ligar a tela e desbloquear", modifier = Modifier.weight(1f))
+                    Switch(checked = zoomWake, onCheckedChange = {
+                        zoomWake = it
+                        prefs.edit().putBoolean(Prefs.ZOOM_WAKE, it).apply()
+                    })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Desfocar o fundo (modo retrato)")
+                        Text("Só em imagens com objeto separado", fontSize = 11.sp, color = Muted)
+                    }
+                    Switch(checked = blurBg, onCheckedChange = {
+                        blurBg = it
+                        prefs.edit().putBoolean(Prefs.BLUR_BG, it).apply()
                     })
                 }
                 Spacer(Modifier.height(14.dp))

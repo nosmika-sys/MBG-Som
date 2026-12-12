@@ -1,6 +1,8 @@
 package com.mbgsom.wallpapers
 
 import android.graphics.Bitmap
+import android.graphics.Camera
+import android.graphics.Matrix
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -23,6 +25,8 @@ class Scene(
     private val margin: Int,
 ) {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val camera = Camera()
+    private val mtx = Matrix()
     private val rows = 48
     private val verts = FloatArray(2 * (rows + 1) * 2)
 
@@ -35,6 +39,7 @@ class Scene(
     fun draw(
         canvas: Canvas, fx: Float, fy: Float, targetW: Int, targetH: Int,
         from: Int = 0, to: Int = layers.size, clear: Boolean = true,
+        rot3d: Float = 0f, zoom: Float = 1f,
     ) {
         if (clear) canvas.drawColor(Color.BLACK)
         val k = maxOf(targetW.toFloat() / renderW, targetH.toFloat() / renderH)
@@ -43,9 +48,28 @@ class Scene(
         canvas.save()
         canvas.translate((targetW - renderW * k) / 2f, (targetH - renderH * k) / 2f)
         canvas.scale(k, k)
+        val cx = renderW / 2f
+        val cy = renderH / 2f
+        // no 3D amplia um pouco para a borda nunca aparecer ao inclinar
+        val z = zoom * (if (rot3d > 0f) 1f + rot3d * 0.008f else 1f)
+        if (z != 1f) canvas.scale(z, z, cx, cy)
         for (i in from until minOf(to, layers.size)) {
             val l = layers[i]
             if (l.bitmap.isRecycled) continue
+            canvas.save()
+            if (rot3d > 0f) {
+                // inclinação em perspectiva: o objeto (frente) inclina mais que o fundo
+                val f = if (l.depth > 0.5f) 1f else 0.55f
+                camera.save()
+                camera.setLocation(0f, 0f, -(renderW / 72f) * 2.6f)
+                camera.rotateY(x * rot3d * f)
+                camera.rotateX(-y * rot3d * f)
+                camera.getMatrix(mtx)
+                camera.restore()
+                mtx.preTranslate(-cx, -cy)
+                mtx.postTranslate(cx, cy)
+                canvas.concat(mtx)
+            }
             if (l.depthTop == l.depthBottom) {
                 val dx = -margin - x * margin * l.depth
                 val dy = -margin - y * margin * l.depth
@@ -64,6 +88,7 @@ class Scene(
                 }
                 canvas.drawBitmapMesh(l.bitmap, 1, rows, verts, 0, null, 0, paint)
             }
+            canvas.restore()
         }
         canvas.restore()
     }
