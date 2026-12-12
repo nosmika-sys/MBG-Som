@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "MBGSomLED"
 include(":app")
 include(":wallpapers")
+include(":launcher")

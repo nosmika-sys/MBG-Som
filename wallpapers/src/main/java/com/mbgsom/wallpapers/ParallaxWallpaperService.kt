@@ -45,6 +45,8 @@ class ParallaxWallpaperService : WallpaperService() {
         private var homeScene: Scene? = null
         private var lockScene: Scene? = null       // null = usa a da tela inicial
         private var lockColors: WallColors? = null
+        /** Cores da imagem da tela inicial, informadas ao sistema (a MBG Launcher usa para pintar os ícones). */
+        private var sysColors: android.app.WallpaperColors? = null
         private var style = ClockStyle.load(prefs)
 
         private var surfaceW = 0
@@ -117,6 +119,8 @@ class ParallaxWallpaperService : WallpaperService() {
             recycleScenes()
             super.onDestroy()
         }
+
+        override fun onComputeColors(): android.app.WallpaperColors? = sysColors
 
         private fun recycleScenes() {
             val h = homeScene
@@ -237,6 +241,12 @@ class ParallaxWallpaperService : WallpaperService() {
                 val hs = load(homeFile)
                 val ls = if (lockFile.path == homeFile.path) null else load(lockFile)
                 val lc = runCatching { WallColors.from(lockFile) }.getOrNull()
+                val sc = if (android.os.Build.VERSION.SDK_INT >= 27) runCatching {
+                    val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = 16 }
+                    android.graphics.BitmapFactory.decodeFile(homeFile.path, o)?.let { b ->
+                        android.app.WallpaperColors.fromBitmap(b).also { b.recycle() }
+                    }
+                }.getOrNull() else null
                 main.post {
                     if (token != loadToken || destroyed) {
                         hs?.recycle(); ls?.recycle()
@@ -246,6 +256,8 @@ class ParallaxWallpaperService : WallpaperService() {
                     homeScene = hs
                     lockScene = ls
                     lockColors = lc
+                    sysColors = sc
+                    if (android.os.Build.VERSION.SDK_INT >= 27) runCatching { notifyColorsChanged() }
                     style = ClockStyle.load(prefs)
                     drawFrame()
                 }

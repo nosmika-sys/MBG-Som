@@ -78,7 +78,7 @@ jobs:
           test $(stat -c %s wallpapers/src/main/assets/u2netp.onnx) -gt 1000000
 
       - name: Compilar app
-        run: gradle :app:assembleRelease :wallpapers:assembleRelease --no-daemon --stacktrace
+        run: gradle :app:assembleRelease :wallpapers:assembleRelease :launcher:assembleRelease --no-daemon --stacktrace
 
       - name: Renomear APK
         run: |
@@ -86,6 +86,8 @@ jobs:
           echo -n "$FW_VERSION" > version.txt
           cp wallpapers/build/outputs/apk/release/wallpapers-release.apk MBG-Wallpapers.apk
           echo -n "$FW_VERSION" > wallpapers_version.txt
+          cp launcher/build/outputs/apk/release/launcher-release.apk MBG-Launcher.apk
+          echo -n "$FW_VERSION" > launcher_version.txt
 
       # ---------- publicar ----------
       - name: Publicar na release "latest"
@@ -101,6 +103,8 @@ jobs:
             version.txt
             MBG-Wallpapers.apk
             wallpapers_version.txt
+            MBG-Launcher.apk
+            launcher_version.txt
           make_latest: true
 
       - name: Montar página de instalação
