@@ -230,7 +230,7 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
     var portraitOnly by remember { mutableStateOf(false) }
     var source by remember { mutableIntStateOf(3) }   // sempre todas as fontes juntas
     var quality by remember { mutableIntStateOf(Quality.LEVELS.indexOfFirst { it.first == Quality.minH }.coerceAtLeast(0)) }
-    var anime by remember { mutableStateOf(false) }
+    var animeMode by remember { mutableStateOf(false) }
     var atopic by remember { mutableStateOf(Anime.TOPICS[0]) }
     var sub by remember { mutableStateOf(Reddit.SUBS[0].first) }
     var rsort by remember { mutableStateOf("top:month") }
@@ -265,7 +265,7 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
             while (added < 12 && tries < (if (source == 0) 4 else if (source == 3) 2 else 3) && page < lastPage) {
                 val items: List<Wall>
                 val qq = Search.translate(query)
-                if (source == 3 && anime) {
+                if (source == 3 && animeMode) {
                     // modo anime: Wallhaven (categoria anime), Safebooru, Konachan e Reddit de anime
                     val term = qq.ifBlank { atopic.query }
                     val tag = if (qq.isNotBlank()) Anime.tagOf(qq) else atopic.tag
@@ -429,10 +429,10 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                     }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !anime, onClick = { anime = false; source = 3; newSearch() }, label = { Text("Tudo") })
-                    FilterChip(selected = anime, onClick = { anime = true; source = 3; newSearch() }, label = { Text("Anime") })
+                    FilterChip(selected = !animeMode, onClick = { animeMode = false; source = 3; newSearch() }, label = { Text("Tudo") })
+                    FilterChip(selected = animeMode, onClick = { animeMode = true; source = 3; newSearch() }, label = { Text("Anime") })
                 }
-                if (anime) {
+                if (animeMode) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Anime.TOPICS.forEach { t ->
                             FilterChip(selected = query.isBlank() && atopic == t, onClick = {
@@ -444,7 +444,7 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                     }
                     Text("Fontes de anime: Wallhaven, Safebooru, Konachan e Reddit · só conteúdo para todos os públicos", fontSize = 11.sp, color = Muted)
                 }
-                if (!anime && (source == 0 || source == 3)) {
+                if (!animeMode && (source == 0 || source == 3)) {
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SORTS.forEach { s ->
@@ -645,6 +645,10 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit, onSi
                     val subjWhy = Depth.lastError
                     stage = "Montando as camadas…"
                     val mid = Depth.makeLayers(ctx, f)
+                    if (subj || mid) {
+                        stage = "Redesenhando o fundo atrás do objeto…"
+                        Depth.makeFill(ctx, f)
+                    }
                     scene = withContext(Dispatchers.Default) {
                         Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), useLayers, depthAmt = Prefs.depthAmt(prefs))
                     }
@@ -902,6 +906,7 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
                                     runCatching { Depth.makeDepth(app, f) }
                                     runCatching { Depth.makeMask(app, f) }
                                     runCatching { Depth.makeLayers(app, f) }
+                                    runCatching { Depth.makeFill(app, f) }
                                 }
                                 Prefs.of(app).edit()
                                     .putLong(Prefs.PHOTO, System.currentTimeMillis())

@@ -43,6 +43,9 @@ object Photos {
         val sl = Depth.layersFile(src)
         val dl = Depth.layersFile(dest)
         if (withMask && sl.exists()) copyAtomic(sl, dl) else dl.delete()
+        val sf = Depth.fillFile(src)
+        val df = Depth.fillFile(dest)
+        if (withMask && sf.exists()) copyAtomic(sf, df) else df.delete()
         copyAtomic(src, dest)
     }
 
@@ -139,11 +142,31 @@ object Photos {
         mid?.recycle()
         subj?.recycle()
 
-        // fundo: tira o que está na frente e preenche com o cenário ao redor (push-pull)
-        val bg = out.copy(Bitmap.Config.ARGB_8888, true)
-        Canvas(bg).drawBitmap(dil, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
-        dil.recycle()
-        val filled = pushPull(bg)
+        // fundo: o que estava atrás das camadas da frente
+        val fillF = Depth.fillFile(file)
+        val fillB = if (fillF.exists()) BitmapFactory.decodeFile(fillF.path) else null
+        val filled: Bitmap
+        if (fillB != null) {
+            // reconstruído pela IA (big-LaMa): textura de verdade, sem borrão
+            filled = out.copy(Bitmap.Config.ARGB_8888, true)
+            val fc = Canvas(filled)
+            // garante que nada do objeto original fique por baixo
+            val pp = out.copy(Bitmap.Config.ARGB_8888, true)
+            Canvas(pp).drawBitmap(dil, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
+            val base = pushPull(pp)
+            fc.drawBitmap(dil, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
+            fc.drawBitmap(base, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER) })
+            base.recycle()
+            fc.drawBitmap(fillB, rectFor(fillB.width, fillB.height), Rect(0, 0, fw, fh), filter)
+            fillB.recycle()
+            dil.recycle()
+        } else {
+            // reserva: preenche com o cenário ao redor (push-pull)
+            val bg = out.copy(Bitmap.Config.ARGB_8888, true)
+            Canvas(bg).drawBitmap(dil, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
+            dil.recycle()
+            filled = pushPull(bg)
+        }
         out.recycle()
 
         val amt = depthAmt.coerceIn(0f, 1f)
