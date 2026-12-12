@@ -69,7 +69,7 @@ class Scene(
             canvas.save()
             if (rot3d > 0f) {
                 // inclinação em perspectiva: o objeto (frente) inclina mais que o fundo
-                val f = if (l.depth > 0.5f) 1f else 0.55f
+                val f = 0.7f + 0.3f * l.depth
                 camera.save()
                 camera.setLocation(0f, 0f, -(renderW / 72f) * 2.6f)
                 camera.rotateY(x * rot3d * f)

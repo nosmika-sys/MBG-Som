@@ -298,9 +298,9 @@ class ParallaxWallpaperService : WallpaperService() {
             } else {
                 val split = withClock && style.behind && scene.layerCount > 1
                 val z = wakeZoom(zoomStart, SystemClock.uptimeMillis())
-                scene.draw(canvas, fx, sy, surfaceW, surfaceH, to = if (split) 1 else scene.layerCount, rot3d = rot3d, zoom = z)
+                scene.draw(canvas, fx, sy, surfaceW, surfaceH, to = if (split) scene.layerCount - 1 else scene.layerCount, rot3d = rot3d, zoom = z)
                 if (withClock) clock.draw(canvas, style, lockColors, surfaceW, surfaceH, sx, sy)
-                if (split) scene.draw(canvas, fx, sy, surfaceW, surfaceH, from = 1, clear = false, rot3d = rot3d, zoom = z)
+                if (split) scene.draw(canvas, fx, sy, surfaceW, surfaceH, from = scene.layerCount - 1, clear = false, rot3d = rot3d, zoom = z)
             }
             if (alpha < 255) canvas.restore()
         }

@@ -110,7 +110,7 @@ fun LockContent(
         Canvas(Modifier.fillMaxSize()) {
             val s = scene
             if (s != null) drawIntoCanvas {
-                s.draw(it.nativeCanvas, fx, fy, size.width.toInt(), size.height.toInt(), to = if (split) 1 else s.layerCount, rot3d = rot3d)
+                s.draw(it.nativeCanvas, fx, fy, size.width.toInt(), size.height.toInt(), to = if (split) s.layerCount - 1 else s.layerCount, rot3d = rot3d)
             }
         }
 
@@ -140,7 +140,7 @@ fun LockContent(
             Canvas(Modifier.fillMaxSize()) {
                 val s = scene
                 if (s != null) drawIntoCanvas {
-                    s.draw(it.nativeCanvas, fx, fy, size.width.toInt(), size.height.toInt(), from = 1, clear = false, rot3d = rot3d)
+                    s.draw(it.nativeCanvas, fx, fy, size.width.toInt(), size.height.toInt(), from = s.layerCount - 1, clear = false, rot3d = rot3d)
                 }
             }
         }

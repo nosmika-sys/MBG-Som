@@ -40,6 +40,9 @@ object Photos {
         val sd = Depth.depthFile(src)
         val dd = Depth.depthFile(dest)
         if (withMask && sd.exists()) copyAtomic(sd, dd) else dd.delete()
+        val sl = Depth.layersFile(src)
+        val dl = Depth.layersFile(dest)
+        if (withMask && sl.exists()) copyAtomic(sl, dl) else dl.delete()
         copyAtomic(src, dest)
     }
 
@@ -58,24 +61,27 @@ object Photos {
     }
 
     /**
-     * Carrega a foto cortada para a tela (w x h) + sobra do movimento.
-     * Com mapa de profundidade: a imagem INTEIRA se deforma suavemente pela distância de cada ponto
-     * (estilo dos iPhones antigos) — nada é recortado, então não aparece sombra nem fantasma.
-     * Com máscara: uma cópia só do objeto, com a mesma deformação, para o relógio passar atrás dele.
+     * Carrega a foto cortada para a tela (w x h) + sobra do movimento, em CAMADAS NÍTIDAS
+     * (estilo dos iPhones antigos): cada camada desliza inteira, sem esticar.
+     *  - fundo: a foto com o espaço atrás das camadas da frente preenchido pelo próprio cenário;
+     *  - meio: cenário mais perto (só se o corte seguir as bordas reais da foto);
+     *  - frente: o objeto principal.
+     * Sem camadas, a imagem inteira desliza junto.
      */
-    fun loadScene(file: File, w: Int, h: Int, intensity: Float, layered: Boolean = true, blurBg: Boolean = false, depthAmt: Float = 0.3f): Scene? {
+    fun loadScene(
+        file: File, w: Int, h: Int, intensity: Float, layered: Boolean = true,
+        blurBg: Boolean = false, depthAmt: Float = 0.6f,
+    ): Scene? {
         if (!file.exists() || w <= 0 || h <= 0) return null
-        val m = (0.06f * w * intensity).toInt().coerceAtLeast(2)
+        val m = (0.05f * w * intensity).toInt().coerceAtLeast(2)
         val fw = w + 2 * m
         val fh = h + 2 * m
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= fw && bounds.outHeight / (sample * 2) >= fh) sample *= 2
-
         val src = BitmapFactory.decodeFile(
             file.path,
             BitmapFactory.Options().apply {
@@ -84,7 +90,6 @@ object Photos {
             },
         ) ?: return null
 
-        // corte central para a proporção da tela (em fração da imagem; vale também para os mapas)
         val scale = max(fw.toFloat() / src.width, fh.toFloat() / src.height)
         val fl = ((src.width - fw / scale) / 2f) / src.width
         val ft = ((src.height - fh / scale) / 2f) / src.height
@@ -97,67 +102,92 @@ object Photos {
         Canvas(out).drawBitmap(src, rectFor(src.width, src.height), Rect(0, 0, fw, fh), filter)
         src.recycle()
 
-        // ---- grade de profundidade ----
-        val cols = 48
-        val rows = (cols * fh.toFloat() / fw).toInt().coerceIn(48, 128)
-        var grid: FloatArray? = null
-        val depthFile = Depth.depthFile(file)
-        if (layered && depthFile.exists()) {
-            val dm = BitmapFactory.decodeFile(depthFile.path)
-            if (dm != null) {
-                // recorta igual à foto e reduz em etapas (suaviza para a imagem não "rasgar")
-                val crop = Bitmap.createBitmap(cols * 4 + 4, rows * 4 + 4, Bitmap.Config.ARGB_8888)
-                Canvas(crop).drawBitmap(dm, rectFor(dm.width, dm.height), Rect(0, 0, crop.width, crop.height), filter)
-                dm.recycle()
-                val small = Bitmap.createScaledBitmap(crop, cols + 1, rows + 1, true)
-                val px = IntArray((cols + 1) * (rows + 1))
-                small.getPixels(px, 0, cols + 1, 0, 0, cols + 1, rows + 1)
-                if (small !== crop) small.recycle()
-                crop.recycle()
-                val raw = FloatArray(px.size) { ((px[it] shr 8) and 0xFF) / 255f }
-                // suavização extra 3x3 (duas passadas)
-                var cur = raw
-                repeat(5) {
-                    val nx = FloatArray(cur.size)
-                    for (r in 0..rows) for (c in 0..cols) {
-                        var sum = 0f
-                        var cnt = 0
-                        for (dr in -1..1) for (dc in -1..1) {
-                            val rr = r + dr
-                            val cc = c + dc
-                            if (rr in 0..rows && cc in 0..cols) { sum += cur[rr * (cols + 1) + cc]; cnt++ }
-                        }
-                        nx[r * (cols + 1) + c] = sum / cnt
-                    }
-                    cur = nx
-                }
-                // a imagem inteira se move junto; a profundidade só dá um toque (perto um pouco mais, longe um pouco menos)
-                val amt = depthAmt.coerceIn(0f, 1f) * 0.6f
-                grid = FloatArray(cur.size) { (0.7f + amt * (cur[it] - 0.5f)).coerceIn(0f, 1f) }
+        fun loadMask(f: File): Bitmap? {
+            if (!layered || !f.exists()) return null
+            val mb = BitmapFactory.decodeFile(f.path) ?: return null
+            val c = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
+            Canvas(c).drawBitmap(mb, rectFor(mb.width, mb.height), Rect(0, 0, fw, fh), filter)
+            mb.recycle()
+            return c
+        }
+        val subj = loadMask(Depth.maskFile(file))
+        val mid = loadMask(Depth.layersFile(file))
+        if (subj == null && mid == null) return Scene(listOf(Layer(out, 1f)), w, h, m)
+
+        val dstIn = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+        fun cut(mask: Bitmap): Bitmap? {
+            val b = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b)
+            c.drawBitmap(out, 0f, 0f, null)
+            c.drawBitmap(mask, 0f, 0f, dstIn)
+            return if (hasVisible(b)) b else { b.recycle(); null }
+        }
+        val midLayer = mid?.let { cut(it) }
+        val subjLayer = subj?.let { cut(it) }
+        if (midLayer == null && subjLayer == null) {
+            mid?.recycle(); subj?.recycle()
+            return Scene(listOf(Layer(out, 1f)), w, h, m)
+        }
+
+        // tudo que está na frente, um pouco maior: é o que o fundo precisa "inventar"
+        val dil = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
+        val dc = Canvas(dil)
+        val d = 0.03f * w
+        for (mk in listOfNotNull(if (midLayer != null) mid else null, if (subjLayer != null) subj else null)) {
+            for (dx in -1..1) for (dy in -1..1) dc.drawBitmap(mk, dx * d, dy * d, null)
+        }
+        mid?.recycle()
+        subj?.recycle()
+
+        // fundo: tira o que está na frente e preenche com o cenário ao redor (push-pull)
+        val bg = out.copy(Bitmap.Config.ARGB_8888, true)
+        Canvas(bg).drawBitmap(dil, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
+        dil.recycle()
+        val filled = pushPull(bg)
+        out.recycle()
+
+        val amt = depthAmt.coerceIn(0f, 1f)
+        val layers = ArrayList<Layer>()
+        layers += Layer(filled, 1f - 0.75f * amt)
+        if (midLayer != null) layers += Layer(midLayer, 1f - 0.37f * amt)
+        if (subjLayer != null) layers += Layer(subjLayer, 1f)
+        return Scene(layers, w, h, m)
+    }
+
+    /** Preenche os pixels transparentes com as cores ao redor (pirâmide pré-multiplicada). */
+    private fun pushPull(bg: Bitmap): Bitmap {
+        val levels = ArrayList<Bitmap>()
+        levels += bg
+        var cur = bg
+        while (cur.width > 6 && cur.height > 6) {
+            val nxt = Bitmap.createScaledBitmap(cur, maxOf(1, cur.width / 2), maxOf(1, cur.height / 2), true)
+            levels += nxt
+            cur = nxt
+        }
+        val avg = Bitmap.createScaledBitmap(cur, 1, 1, true)
+        val c = avg.getPixel(0, 0) or 0xFF000000.toInt()
+        avg.recycle()
+        if (!cur.isMutable) {
+            val mc = cur.copy(Bitmap.Config.ARGB_8888, true)
+            cur.recycle()
+            levels[levels.size - 1] = mc
+        }
+        Canvas(levels[levels.size - 1]).drawColor(c, PorterDuff.Mode.DST_OVER)
+        val under = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER) }
+        for (i in levels.size - 2 downTo 0) {
+            var lv = levels[i]
+            if (!lv.isMutable) {
+                val mc = lv.copy(Bitmap.Config.ARGB_8888, true)
+                lv.recycle()
+                lv = mc
+                levels[i] = lv
             }
+            val up = Bitmap.createScaledBitmap(levels[i + 1], lv.width, lv.height, true)
+            Canvas(lv).drawBitmap(up, 0f, 0f, under)
+            if (up !== levels[i + 1]) up.recycle()
+            levels[i + 1].recycle()
         }
-
-        val base = if (grid != null) Layer(out, 1f, grid = grid, cols = cols, rows = rows) else Layer(out, 1f)
-
-        // ---- cópia só do objeto (para o relógio passar atrás) ----
-        val maskFile = Depth.maskFile(file)
-        val mask = if (layered && maskFile.exists()) BitmapFactory.decodeFile(maskFile.path) else null
-        if (mask == null) return Scene(listOf(base), w, h, m)
-
-        val mc = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
-        Canvas(mc).drawBitmap(mask, rectFor(mask.width, mask.height), Rect(0, 0, fw, fh), filter)
-        mask.recycle()
-        val fg = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
-        val fgc = Canvas(fg)
-        fgc.drawBitmap(out, 0f, 0f, null)
-        fgc.drawBitmap(mc, 0f, 0f, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
-        mc.recycle()
-        if (!hasVisible(fg)) {
-            fg.recycle()
-            return Scene(listOf(base), w, h, m)
-        }
-        val front = if (grid != null) Layer(fg, 1f, grid = grid, cols = cols, rows = rows) else Layer(fg, 1f)
-        return Scene(listOf(base, front), w, h, m)
+        return levels[0]
     }
 
     /** Confere (por amostragem) se a camada tem algum pixel visível. */

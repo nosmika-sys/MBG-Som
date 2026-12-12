@@ -53,6 +53,7 @@ object LockLink {
             Depth.makeDepth(ctx, f, onStatus)
             onStatus("Procurando o objeto principal…")
             Depth.makeMask(ctx, f, onStatus)
+            Depth.makeLayers(ctx, f)
             Photos.setLock(ctx, f)
             val p = Prefs.of(ctx)
             val ed = p.edit().putString(Prefs.LOCK_ID, wall.id)

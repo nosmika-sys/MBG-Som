@@ -240,4 +240,157 @@ object Depth {
         }
         for (i in 0 until n) if (c[i] < 0.5f && !outside[i]) c[i] = 1f
     }
+
+    fun layersFile(img: File) = File(img.path + ".mid.png")
+
+    /**
+     * Camada do meio (cenário mais perto que o fundo), tirada do mapa de profundidade.
+     * Só é criada se o corte seguir as bordas reais da foto — senão apareceria halo.
+     */
+    suspend fun makeLayers(ctx: Context, img: File): Boolean = withContext(Dispatchers.Default) {
+        val out = layersFile(img)
+        if (out.exists()) return@withContext true
+        val df = depthFile(img)
+        if (!df.exists()) return@withContext false
+        val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(img.path, b)
+        if (b.outWidth <= 0) return@withContext false
+        var s = 1
+        while (b.outWidth / (s * 2) >= 720) s *= 2
+        val raw = BitmapFactory.decodeFile(img.path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return@withContext false
+        val w = minOf(720, raw.width)
+        val h = (raw.height * w.toFloat() / raw.width).toInt().coerceAtLeast(1)
+        val n = w * h
+        val g = FloatArray(n)
+        run {
+            val sm = Bitmap.createScaledBitmap(raw, w, h, true)
+            val px = IntArray(n)
+            sm.getPixels(px, 0, w, 0, 0, w, h)
+            if (sm !== raw) sm.recycle()
+            raw.recycle()
+            for (i in 0 until n) {
+                val c = px[i]
+                g[i] = (0.299f * ((c shr 16) and 0xFF) + 0.587f * ((c shr 8) and 0xFF) + 0.114f * (c and 0xFF)) / 255f
+            }
+        }
+        val d = readGray(df, w, h) ?: return@withContext false
+        // borda da profundidade "grudada" nas bordas da foto (filtro guiado)
+        val dg = guided(g, d, w, h, (w / 50).coerceAtLeast(4), 1e-3f)
+
+        // limiar: os ~40% mais perto viram a camada do meio
+        val sample = FloatArray(4096) { dg[(it.toLong() * n / 4096).toInt()] }
+        sample.sort()
+        val t = sample[(sample.size * 0.6f).toInt()]
+        val near = FloatArray(n) {
+            val x = ((dg[it] - (t - 0.012f)) / 0.024f).coerceIn(0f, 1f)
+            x * x * (3f - 2f * x)
+        }
+        // tira o objeto principal (ele é a camada da frente)
+        val mf = maskFile(img)
+        val subj = if (mf.exists()) readAlpha(mf, w, h) else null
+        if (subj != null) {
+            for (y in 0 until h) for (x in 0 until w) {
+                var mx = 0f
+                for (dy in -2..2) for (dx in -2..2) {
+                    val xx = (x + dx).coerceIn(0, w - 1)
+                    val yy = (y + dy).coerceIn(0, h - 1)
+                    val v = subj[yy * w + xx]
+                    if (v > mx) mx = v
+                }
+                near[y * w + x] *= (1f - mx)
+            }
+        }
+        var area = 0f
+        for (v in near) area += v
+        area /= n
+        if (area < 0.06f || area > 0.6f) { out.delete(); return@withContext false }
+
+        // nota da borda: o corte precisa passar por bordas de verdade da foto
+        var edgeSum = 0.0
+        var edgeCnt = 0
+        var allSum = 0.0
+        for (y in 1 until h - 1) for (x in 1 until w - 1) {
+            val i = y * w + x
+            val gx = g[i + 1] - g[i - 1]
+            val gy = g[i + w] - g[i - w]
+            val mag = kotlin.math.sqrt(gx * gx + gy * gy)
+            allSum += mag
+            val inside = near[i] > 0.5f
+            if (inside != (near[i + 1] > 0.5f) || inside != (near[i + w] > 0.5f)) { edgeSum += mag; edgeCnt++ }
+        }
+        val score = if (edgeCnt < 50) 0.0 else (edgeSum / edgeCnt) / (allSum / ((w - 2) * (h - 2)) + 1e-6)
+        if (score < 2.0) { out.delete(); return@withContext false }
+
+        val px = IntArray(n) { (((near[it] * 255f).toInt().coerceIn(0, 255)) shl 24) or 0xFFFFFF }
+        val bmp = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+        val tmp = File(out.path + ".tmp")
+        tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bmp.recycle()
+        tmp.renameTo(out)
+    }
+
+    private fun readGray(f: File, w: Int, h: Int): FloatArray? {
+        val bm = BitmapFactory.decodeFile(f.path) ?: return null
+        val sc = Bitmap.createScaledBitmap(bm, w, h, true)
+        val px = IntArray(w * h)
+        sc.getPixels(px, 0, w, 0, 0, w, h)
+        if (sc !== bm) sc.recycle()
+        bm.recycle()
+        return FloatArray(w * h) { ((px[it] shr 8) and 0xFF) / 255f }
+    }
+
+    private fun readAlpha(f: File, w: Int, h: Int): FloatArray? {
+        val bm = BitmapFactory.decodeFile(f.path) ?: return null
+        val sc = Bitmap.createScaledBitmap(bm, w, h, true)
+        val px = IntArray(w * h)
+        sc.getPixels(px, 0, w, 0, 0, w, h)
+        if (sc !== bm) sc.recycle()
+        bm.recycle()
+        return FloatArray(w * h) { ((px[it] ushr 24) and 0xFF) / 255f }
+    }
+
+    /** Média em janela (2r+1)^2, separável, O(n). */
+    private fun box(a: FloatArray, w: Int, h: Int, r: Int): FloatArray {
+        val tmp = FloatArray(w * h)
+        val out = FloatArray(w * h)
+        for (y in 0 until h) {
+            var s = 0f
+            val row = y * w
+            for (x in -r..r) s += a[row + x.coerceIn(0, w - 1)]
+            for (x in 0 until w) {
+                tmp[row + x] = s / (2 * r + 1)
+                s += a[row + (x + r + 1).coerceAtMost(w - 1)] - a[row + (x - r).coerceAtLeast(0)]
+            }
+        }
+        for (x in 0 until w) {
+            var s = 0f
+            for (y in -r..r) s += tmp[y.coerceIn(0, h - 1) * w + x]
+            for (y in 0 until h) {
+                out[y * w + x] = s / (2 * r + 1)
+                s += tmp[(y + r + 1).coerceAtMost(h - 1) * w + x] - tmp[(y - r).coerceAtLeast(0) * w + x]
+            }
+        }
+        return out
+    }
+
+    private fun guided(i: FloatArray, p: FloatArray, w: Int, h: Int, r: Int, eps: Float): FloatArray {
+        val n = w * h
+        val mI = box(i, w, h, r)
+        val mP = box(p, w, h, r)
+        val ip = FloatArray(n) { i[it] * p[it] }
+        val ii = FloatArray(n) { i[it] * i[it] }
+        val mIP = box(ip, w, h, r)
+        val mII = box(ii, w, h, r)
+        val a = FloatArray(n)
+        val bb = FloatArray(n)
+        for (k in 0 until n) {
+            val cov = mIP[k] - mI[k] * mP[k]
+            val v = mII[k] - mI[k] * mI[k]
+            a[k] = cov / (v + eps)
+            bb[k] = mP[k] - a[k] * mI[k]
+        }
+        val ma = box(a, w, h, r)
+        val mb = box(bb, w, h, r)
+        return FloatArray(n) { (ma[it] * i[it] + mb[it]).coerceIn(0f, 1f) }
+    }
 }

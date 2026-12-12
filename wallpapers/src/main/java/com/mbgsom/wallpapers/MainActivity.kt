@@ -228,7 +228,7 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
     var color by remember { mutableStateOf<String?>(null) }
     var range by remember { mutableStateOf("1y") }
     var portraitOnly by remember { mutableStateOf(false) }
-    var source by remember { mutableIntStateOf(0) }   // 0 Wallhaven, 1 Reddit
+    var source by remember { mutableIntStateOf(3) }   // sempre todas as fontes juntas
     var sub by remember { mutableStateOf(Reddit.SUBS[0].first) }
     var rsort by remember { mutableStateOf("top:month") }
     var after by remember { mutableStateOf<String?>(null) }
@@ -270,12 +270,19 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                         val a = async { runCatching { Wallhaven.search(term, if (term.isBlank()) "toplist" else "relevance", categories(), only4k, p + 1, null, color, range, portraitOnly).items }.getOrDefault(emptyList()) }
                         val b = async { runCatching { Reddit.list(ALL_SUBS, "top:year", if (p == 0) null else after, only4k, portraitOnly, term) }.getOrNull() }
                         val c = async { runCatching { Commons.list("", term, if (p == 0) 0 else cOffset, only4k, portraitOnly) }.getOrNull() }
-                        Triple(a.await(), b.await(), c.await())
+                        val o = async { runCatching { Openverse.list(term, p + 1, only4k, portraitOnly) }.getOrDefault(emptyList()) }
+                        val subs = async {
+                            // comunidades extras do Reddit (rodízio a cada página)
+                            val extra = Reddit.SUBS.map { it.first }.chunked(6)[p % 4].joinToString("+")
+                            runCatching { Reddit.list(extra, "top:year", null, only4k, portraitOnly, term).first }.getOrDefault(emptyList())
+                        }
+                        listOf(a.await(), b.await()?.first ?: emptyList(), c.await()?.first ?: emptyList(), o.await(), subs.await()) to
+                            (b.await()?.second to c.await()?.second)
                     }
                     if (myId != searchId) return
-                    after = res.second?.second
-                    cOffset = res.third?.second ?: cOffset
-                    val lists = listOf(res.first, res.second?.first ?: emptyList(), res.third?.first ?: emptyList())
+                    after = res.second.first
+                    cOffset = res.second.second ?: cOffset
+                    val lists = res.first
                     val mixed = ArrayList<Wall>()
                     val maxLen = lists.maxOf { it.size }
                     for (i in 0 until maxLen) for (l in lists) if (i < l.size) mixed += l[i]
@@ -364,23 +371,20 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                     TextButton(onClick = onSettings) { Text("Ajustes", color = Accent) }
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Wallhaven", "Reddit", "Wikimedia (fotos premiadas)", "Todas").forEachIndexed { i, l ->
-                        FilterChip(selected = source == i, onClick = { source = i; newSearch() }, label = { Text("Fonte: $l") })
-                    }
                 }
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    placeholder = { Text(if (source == 1) "Buscar nesta comunidade (pode ser em português)" else "Buscar (pode ser em português: praia, carros, lua…)") },
+                    placeholder = { Text("Buscar em todas as fontes (pode ser em português)") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {
                         focus.clearFocus()
                         if (source == 0 && query.isNotBlank() && sorting == "toplist") sorting = "relevance"
                         Search.remember(prefs, query)
                         recents = Search.recent(prefs)
+                        source = 3
                         newSearch()
                     }),
                     shape = RoundedCornerShape(14.dp),
@@ -395,7 +399,7 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                         recents.forEach { r ->
                             FilterChip(selected = query == r, onClick = {
                                 query = r
-                                if (source == 0 && sorting == "toplist") sorting = "relevance"
+                                source = 3
                                 newSearch()
                             }, label = { Text(r) })
                         }
@@ -422,6 +426,7 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                     (TOPICS + Search.MORE_TOPICS).forEach { (l, q) ->
                         FilterChip(selected = query.isBlank() && topic == q, onClick = {
                             query = ""
+                            source = 3
                             topic = q
                             newSearch()
                         }, label = { Text(l) })
@@ -581,29 +586,32 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit, onSi
                 file = f
                 dims = wPx to hPx
                 val layersOn = Prefs.layers(prefs)
-                // 1) profundidade de cada ponto (o efeito principal)
-                if (layersOn) {
-                    stage = "Calculando a profundidade da imagem…"
-                    Depth.makeDepth(ctx, f) { stage = it }
-                }
+                // mostra já a imagem; as camadas chegam em seguida
                 scene = withContext(Dispatchers.Default) {
-                    Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), layersOn, depthAmt = Prefs.depthAmt(prefs))
+                    Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), false)
                 }
                 if (scene == null) error = "Não foi possível abrir a imagem"
                 if (!layersOn) {
-                    stage = "Profundidade desligada — ligue em Ajustes > Camadas de profundidade"
+                    stage = "Camadas desligadas — ligue em Ajustes > Camadas"
                 } else {
-                    hasMask = true
-                    // 2) objeto principal, só para o relógio poder passar atrás dele
-                    stage = "Profundidade pronta · procurando o objeto principal…"
-                    val ok = Depth.makeMask(ctx, f) { stage = "Profundidade pronta · " + it.lowercase() }
-                    if (ok) {
-                        scene = withContext(Dispatchers.Default) {
-                            Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), useLayers, depthAmt = Prefs.depthAmt(prefs))
-                        }
+                    stage = "Analisando a profundidade…"
+                    Depth.makeDepth(ctx, f) { stage = it }
+                    stage = "Separando o objeto principal…"
+                    val subj = Depth.makeMask(ctx, f) { stage = it }
+                    val subjWhy = Depth.lastError
+                    stage = "Montando as camadas…"
+                    val mid = Depth.makeLayers(ctx, f)
+                    scene = withContext(Dispatchers.Default) {
+                        Photos.loadScene(f, wPx, hPx, Prefs.intensity(prefs), useLayers, depthAmt = Prefs.depthAmt(prefs))
                     }
-                    stage = if (ok) "Profundidade em várias camadas + objeto separado (relógio passa atrás)"
-                    else "Profundidade em várias camadas"
+                    val n = scene?.layerCount ?: 1
+                    hasMask = n > 1
+                    stage = when {
+                        n >= 3 -> "3 camadas: fundo, meio e objeto principal"
+                        subj -> "2 camadas: fundo e objeto principal"
+                        mid -> "2 camadas: fundo e cenário próximo"
+                        else -> "Sem camadas nítidas nesta imagem (${subjWhy ?: "nenhum objeto claro"}) — a imagem desliza inteira"
+                    }
                 }
             } catch (e: Exception) {
                 error = "Falha ao baixar: ${e.message}"
@@ -706,7 +714,7 @@ private fun DetailScreen(wall: Wall, tilt: TiltSensor, onClose: () -> Unit, onSi
                     }
                 }) {
                     Checkbox(checked = useLayers, onCheckedChange = null)
-                    Text("Usar profundidade nesta imagem (desmarcado: a imagem toda se move junto)", color = Color.White, fontSize = 13.sp)
+                    Text("Usar camadas nesta imagem (desmarcado: a imagem desliza inteira)", color = Color.White, fontSize = 13.sp)
                 }
             }
             Text("Aplicar em:", color = Color.White, fontSize = 13.sp)
@@ -836,8 +844,8 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Profundidade (várias camadas)")
-                        Text("Cada ponto da foto se move conforme a distância, sem recortes", fontSize = 11.sp, color = Muted)
+                        Text("Camadas")
+                        Text("Fundo, meio e objeto deslizam separados, como nos iPhones antigos", fontSize = 11.sp, color = Muted)
                     }
                     Switch(checked = layers, onCheckedChange = {
                         layers = it
@@ -849,6 +857,7 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
                                 for (f in listOf(Photos.currentFile(app), Photos.lockFile(app))) {
                                     runCatching { Depth.makeDepth(app, f) }
                                     runCatching { Depth.makeMask(app, f) }
+                                    runCatching { Depth.makeLayers(app, f) }
                                 }
                                 Prefs.of(app).edit()
                                     .putLong(Prefs.PHOTO, System.currentTimeMillis())
@@ -868,10 +877,10 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
                         }, label = { Text(l) })
                     }
                 }
-                Text("Intensidade da profundidade: " + when {
-                    depthAmt < 0.15f -> "mínima"
-                    depthAmt < 0.45f -> "suave"
-                    depthAmt < 0.75f -> "média"
+                Text("Separação entre as camadas: " + when {
+                    depthAmt < 0.25f -> "mínima"
+                    depthAmt < 0.5f -> "suave"
+                    depthAmt < 0.8f -> "média"
                     else -> "forte"
                 })
                 Slider(
@@ -921,7 +930,7 @@ private fun SettingsDialog(tilt: TiltSensor, onClose: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("Imagens: wallhaven.cc, reddit.com e Wikimedia Commons", fontSize = 11.sp, color = Muted)
+                Text("Imagens: Wallhaven, Reddit, Wikimedia Commons e Openverse", fontSize = 11.sp, color = Muted)
             }
         },
     )
