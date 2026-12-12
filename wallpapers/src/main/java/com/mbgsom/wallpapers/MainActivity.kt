@@ -234,6 +234,9 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
     var animeMode by remember { mutableStateOf(false) }
     var atopic by remember { mutableStateOf(Anime.TOPICS[0]) }
     var astyle by remember { mutableStateOf(AnimeStyles.NONE) }
+    var lgroup by remember { mutableStateOf(Logos.GROUPS[0]) }
+    var litem by remember { mutableStateOf(Logos.GROUPS[0].items[0]) }
+    var lblack by remember { mutableStateOf(true) }
     var sub by remember { mutableStateOf(Reddit.SUBS[0].first) }
     var rsort by remember { mutableStateOf("top:month") }
     var after by remember { mutableStateOf<String?>(null) }
@@ -267,7 +270,33 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
             while (added < 12 && tries < (if (source == 0) 4 else if (source == 3) 2 else 3) && page < lastPage) {
                 val items: List<Wall>
                 val qq = Search.translate(query)
-                if (source == 4) {
+                if (source == 5) {
+                    // logos: fundo escuro e a marca em destaque (Wallhaven geral+anime e Reddit)
+                    val name = qq.ifBlank { litem.second }
+                    val generic = qq.isBlank() && litem == lgroup.items[0]
+                    val term = if (generic) "$name logo" else "$name logo"
+                    val whColor = if (lblack) "000000" else color
+                    val p = page
+                    val res = coroutineScope {
+                        val a = async { runCatching { Wallhaven.search(term, "relevance", "110", only4k, p + 1, null, whColor, range, portraitOnly).items }.getOrDefault(emptyList()) }
+                        val a2 = async { runCatching { Wallhaven.search(term, "favorites", "110", only4k, p + 1, null, whColor, range, portraitOnly).items }.getOrDefault(emptyList()) }
+                        val a3 = async { runCatching { Wallhaven.search("$name minimalism", "favorites", "110", only4k, p + 1, null, whColor, range, portraitOnly).items }.getOrDefault(emptyList()) }
+                        val db = async {
+                            if (lgroup.label == "Animes") runCatching { Anime.danbooru("logo", p, portraitOnly) }.getOrDefault(emptyList()) else emptyList()
+                        }
+                        val r = async { runCatching { Reddit.list(Logos.SUBS, "top:all", if (p == 0) null else after, only4k, portraitOnly, if (generic) "logo" else "$name logo") }.getOrNull() }
+                        listOf(a.await(), r.await()?.first ?: emptyList(), a2.await(), db.await(), a3.await()) to r.await()?.second
+                    }
+                    if (myId != searchId) return
+                    after = res.second
+                    val mixed = ArrayList<Wall>()
+                    val lists = res.first
+                    val maxLen = lists.maxOf { it.size }
+                    for (i in 0 until maxLen) for (l in lists) if (i < l.size) mixed += l[i]
+                    page += 1
+                    lastPage = if (mixed.isEmpty() && page > 2) page else page + 1
+                    items = mixed
+                } else if (source == 4) {
                     page = 1
                     lastPage = 1
                     items = Favorites.all(prefs)
@@ -426,7 +455,7 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                         if (source == 0 && query.isNotBlank() && sorting == "toplist") sorting = "relevance"
                         Search.remember(prefs, query)
                         recents = Search.recent(prefs)
-                        source = 3
+                        if (source != 5) source = 3
                         newSearch()
                     }),
                     shape = RoundedCornerShape(14.dp),
@@ -441,18 +470,45 @@ fun GalleryTab(onSelect: (Wall) -> Unit, onSettings: () -> Unit, request: String
                         recents.forEach { r ->
                             FilterChip(selected = query == r, onClick = {
                                 query = r
-                                source = 3
+                                if (source != 5) source = 3
                                 newSearch()
                             }, label = { Text(r) })
                         }
                     }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !animeMode && source != 4, onClick = { animeMode = false; source = 3; newSearch() }, label = { Text("Tudo") })
-                    FilterChip(selected = animeMode && source != 4, onClick = { animeMode = true; source = 3; newSearch() }, label = { Text("Anime") })
+                    FilterChip(selected = !animeMode && source != 4 && source != 5, onClick = { animeMode = false; source = 3; newSearch() }, label = { Text("Tudo") })
+                    FilterChip(selected = animeMode && source == 3, onClick = { animeMode = true; source = 3; newSearch() }, label = { Text("Anime") })
+                    FilterChip(selected = source == 5, onClick = { source = 5; newSearch() }, label = { Text("Logos") })
                     FilterChip(selected = source == 4, onClick = { source = 4; newSearch() }, label = { Text("♥ Favoritos") })
                 }
-                if (animeMode) {
+                if (source == 5) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Logos.GROUPS.forEach { g ->
+                            FilterChip(selected = lgroup === g, onClick = {
+                                lgroup = g
+                                litem = g.items[0]
+                                query = ""
+                                newSearch()
+                            }, label = { Text(g.label) })
+                        }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        lgroup.items.forEach { it2 ->
+                            FilterChip(selected = query.isBlank() && litem == it2, onClick = {
+                                litem = it2
+                                query = ""
+                                newSearch()
+                            }, label = { Text(it2.first) })
+                        }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = lblack, onClick = { lblack = !lblack; newSearch() },
+                            label = { Text(if (lblack) "Fundo preto" else "Qualquer fundo") })
+                    }
+                    Text("Dica: busque o nome que quiser no campo acima (ex.: \"Ferrari\", \"Halo\") — o app procura a logo.", fontSize = 11.sp, color = Muted)
+                }
+                if (animeMode && source == 3) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Anime.TOPICS.forEach { t ->
                             FilterChip(selected = query.isBlank() && atopic == t, onClick = {
