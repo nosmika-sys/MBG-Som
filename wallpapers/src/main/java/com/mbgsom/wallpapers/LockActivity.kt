@@ -78,6 +78,20 @@ class LockActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         tilt.start()
+        // opcional: deixa o leitor da Samsung pronto assim que a tela liga (um toque só para desbloquear)
+        val p = Prefs.of(this)
+        if (Prefs.unlock(p) == 3 && Prefs.fpEager(p)) {
+            val km = getSystemService(KeyguardManager::class.java)
+            if (km != null && km.isKeyguardLocked && km.isKeyguardSecure) {
+                window.decorView.postDelayed({
+                    if (!isFinishing) runCatching {
+                        km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+                            override fun onDismissSucceeded() { finish() }
+                        })
+                    }
+                }, 350)
+            }
+        }
     }
 
     override fun onPause() {
@@ -180,13 +194,20 @@ private fun LockScreen(tilt: TiltSensor, onUnlock: () -> Unit) {
         }
     }
     val fpY = remember { Prefs.fpY(prefs) }
+    var fpPending by remember { mutableStateOf(false) }
     fun unlockFingerprint() {
-        // chama o desbloqueio da Samsung na hora, com o dedo ainda no sensor
-        onUnlock()
+        if (fpPending) return
+        fpPending = true
         scope.launch {
+            // 1) dá um instante para o leitor da própria Samsung: se ele já estiver lendo por baixo,
+            //    o celular desbloqueia com este toque e a tela MBG fecha sozinha (um toque só)
+            kotlinx.coroutines.delay(650)
+            // 2) se não desbloqueou, chama a tela de digital da Samsung
+            onUnlock()
             exit.animateTo(1f, tween(200))
             kotlinx.coroutines.delay(900)
             exit.snapTo(0f)
+            fpPending = false
         }
     }
     val hint = when (unlockMode) {

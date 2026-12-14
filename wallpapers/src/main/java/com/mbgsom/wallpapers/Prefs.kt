@@ -22,6 +22,7 @@ object Prefs {
     const val ZOOM_WAKE = "zoom_wake"
     const val DEPTH_AMT = "layer_amt"   // 0..1: quanto a profundidade deforma
     const val BLUR_BG = "blur_bg"
+    const val FP_EAGER = "fp_eager"       // chama o leitor da Samsung assim que a tela liga
     const val LOCK_TYPE = "lock_type"     // 0 bloqueio da Samsung com wallpaper MBG, 1 tela MBG por cima
 
     fun of(ctx: Context): SharedPreferences =
@@ -34,6 +35,7 @@ object Prefs {
         p.getInt(LOCK_MODE, if (p.getBoolean(LINK, true)) 0 else 2)
     fun link(p: SharedPreferences): Boolean = lockMode(p) == 0
     fun unlock(p: SharedPreferences): Int = p.getInt(UNLOCK, 3)
+    fun fpEager(p: SharedPreferences): Boolean = p.getBoolean(FP_EAGER, false)
     fun fpY(p: SharedPreferences): Float = p.getFloat(FP_Y, 0.835f)
     fun layers(p: SharedPreferences): Boolean = p.getBoolean(LAYERS, true)
     fun effect(p: SharedPreferences): Int = p.getInt(EFFECT, 1)

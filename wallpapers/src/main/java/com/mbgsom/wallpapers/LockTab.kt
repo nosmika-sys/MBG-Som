@@ -105,6 +105,7 @@ fun LockTab(tilt: TiltSensor) {
     var wallClock by remember { mutableStateOf(Prefs.wallClock(prefs)) }
     var mode by remember { mutableIntStateOf(Prefs.lockMode(prefs)) }
     var unlockMode by remember { mutableIntStateOf(Prefs.unlock(prefs)) }
+    var fpEager by remember { mutableStateOf(Prefs.fpEager(prefs)) }
     var reload by remember { mutableIntStateOf(0) }
     var matchStatus by remember { mutableStateOf<String?>(null) }
     val homeId = remember(ResumeTick.tick.intValue, reload) { Prefs.homeId(prefs) }
@@ -464,9 +465,18 @@ fun LockTab(tilt: TiltSensor) {
             }
             if (unlockMode == 3) {
                 Text(
-                    "Mostra um ícone de digital em cima do sensor. Ao encostar, o app chama o desbloqueio da Samsung " +
-                        "na hora e o sensor já lê o seu dedo — é só manter o dedo.",
+                    "Mostra um ícone de digital em cima do sensor. Se o leitor da Samsung já estiver ativo, " +
+                        "um toque desbloqueia direto; se não, o app chama a digital da Samsung.",
                     fontSize = 12.sp, color = LMuted,
+                )
+                Toggle("Leitor pronto ao ligar a tela (experimental)", fpEager) {
+                    fpEager = it
+                    prefs.edit().putBoolean(Prefs.FP_EAGER, it).apply()
+                }
+                Text(
+                    "Chama a digital da Samsung assim que a tela liga, para desbloquear com um toque só. " +
+                        "A tela de desbloqueio da Samsung pode aparecer por cima da MBG — teste e veja se prefere.",
+                    fontSize = 11.sp, color = LMuted,
                 )
                 Label("Altura do ícone (alinhe com o sensor): ${(fpY * 100).toInt()}%")
                 Slider(value = fpY, onValueChange = {
