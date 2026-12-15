@@ -28,7 +28,11 @@ jobs:
           gradle-version: '8.9'
       - name: Compilar
         run: gradle :ambientes:assembleRelease --no-daemon --stacktrace
-      - run: cp ambientes/build/outputs/apk/release/ambientes-release.apk MBG-Ambientes.apk
+      - name: Separar arquivos
+        run: |
+          cp ambientes/build/outputs/apk/release/ambientes-release.apk MBG-Ambientes.apk
+          # lido pela aba Configurações do app: versão na 1ª linha, novidades nas outras
+          { echo "1.0.${GITHUB_RUN_NUMBER}"; cat ambientes/novidades.txt; } > ambientes_version.txt
       - name: Publicar
         uses: softprops/action-gh-release@v2
         with:
@@ -36,5 +40,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: MBG Ambientes
           body: "MBG Ambientes 1.0.${{ github.run_number }}: PDF da planta, S Pen e projeto para o MDFlow."
-          files: MBG-Ambientes.apk
+          files: |
+            MBG-Ambientes.apk
+            ambientes_version.txt
           make_latest: false

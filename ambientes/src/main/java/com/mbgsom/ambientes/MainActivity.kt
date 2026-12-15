@@ -20,6 +20,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.core.content.FileProvider
 import androidx.webkit.WebViewAssetLoader
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -54,6 +55,8 @@ class MainActivity : Activity() {
     private var entrada: Uri? = null
     private var pendente: Intent? = null
     private var pronta = false
+    private var esperandoPermissao = false
+    @Volatile private var ocupado = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(salvo: Bundle?) {
@@ -121,6 +124,42 @@ class MainActivity : Activity() {
         if (pronta) receber(i) else pendente = i
     }
 
+    override fun onResume() {
+        super.onResume()
+        // voltou da tela de permissão: segue a instalação sozinho
+        if (esperandoPermissao) {
+            esperandoPermissao = false
+            if (Updater.podeInstalar(this)) instalarAtualizacao()
+        }
+    }
+
+    private fun avisar(estado: String, mais: JSONObject.() -> Unit = {}) {
+        val o = JSONObject().put("e", estado).apply(mais)
+        runOnUiThread { web.evaluateJavascript("window.atualizacao&&atualizacao($o)", null) }
+    }
+
+    private fun emSegundoPlano(falha: String, tarefa: () -> Unit) {
+        if (ocupado) return
+        ocupado = true
+        Thread {
+            try { tarefa() } catch (e: Exception) { avisar(falha) } finally { ocupado = false }
+        }.start()
+    }
+
+    private fun instalarAtualizacao() {
+        val f = Updater.arquivo(this)
+        when {
+            !f.exists() -> avisar("falha")
+            !Updater.podeInstalar(this) -> avisar("permissao")
+            else -> try {
+                Updater.instalar(this, f)
+                avisar("pronto")
+            } catch (e: Exception) {
+                avisar("falha")
+            }
+        }
+    }
+
     private fun receber(i: Intent) {
         @Suppress("DEPRECATION")
         val uri: Uri = when (i.action) {
@@ -156,6 +195,32 @@ class MainActivity : Activity() {
     private inner class Ponte {
         @JavascriptInterface
         fun botao() = web.botao
+
+        @JavascriptInterface
+        fun versao(): String = Updater.versao(this@MainActivity)
+
+        @JavascriptInterface
+        fun procurar() = emSegundoPlano("erro") {
+            val l = Updater.ultima()
+            if (Updater.build(l[0]) > Updater.build(versao()))
+                avisar("nova") { put("v", l[0]); put("n", JSONArray(l.drop(1))) }
+            else avisar("atual")
+        }
+
+        @JavascriptInterface
+        fun baixar() = emSegundoPlano("falha") {
+            Updater.baixar(this@MainActivity) { p -> avisar("baixando") { put("p", p) } }
+            runOnUiThread { instalarAtualizacao() }
+        }
+
+        @JavascriptInterface
+        fun instalar() = runOnUiThread {
+            if (Updater.podeInstalar(this@MainActivity)) instalarAtualizacao()
+            else {
+                esperandoPermissao = true
+                Updater.pedirPermissao(this@MainActivity)
+            }
+        }
 
         /** Salva em Downloads/MDFlow. */
         @JavascriptInterface
