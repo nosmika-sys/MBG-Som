@@ -1,0 +1,40 @@
+name: Gerar APK do MBG Ambientes
+
+# Separado do build.yml: só compila o MBG Ambientes e não mexe na release dos outros apps.
+on:
+  push:
+    branches: [mbg-ambientes]
+    paths: ['ambientes/**', '.github/workflows/ambientes.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ambientes
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compilar
+        run: gradle :ambientes:assembleRelease --no-daemon --stacktrace
+      - run: cp ambientes/build/outputs/apk/release/ambientes-release.apk MBG-Ambientes.apk
+      - name: Publicar
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ambientes
+          target_commitish: ${{ github.sha }}
+          name: MBG Ambientes
+          body: "MBG Ambientes 1.0.${{ github.run_number }}: PDF da planta, S Pen e projeto para o MDFlow."
+          files: MBG-Ambientes.apk
+          make_latest: false
